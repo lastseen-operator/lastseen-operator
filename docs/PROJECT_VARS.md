@@ -3,8 +3,8 @@
 | Variable | Value | Status |
 |----------|-------|--------|
 | ORG | lastseen-operator | FINAL (org created 2026-12-02) |
-| DOMAIN | lastseen-operator.github.io | PROVISIONAL (kubebuilder scaffold accepts it; not yet tested against an API server) |
-| GROUP | security.lastseen-operator.github.io | PROVISIONAL (one-way door) |
+| DOMAIN | lastseen-operator.github.io | FINAL (CRDs installed on a real API server 2026-12-03)
+| GROUP | security.lastseen-operator.github.io | FINAL (one-way door; CRDs installed on a real API server 2026-12-03)
 | MODULE | github.com/lastseen-operator/lastseen-operator | PROVISIONAL |
 | NAMESPACE | lastseen-system | PROVISIONAL (scaffold confirmed with --project-name lastseen; default without the flag is lastseen-operator-system) |
 | IMAGE_REGISTRY | ghcr.io/lastseen-operator/lastseen-operator | PROVISIONAL |
