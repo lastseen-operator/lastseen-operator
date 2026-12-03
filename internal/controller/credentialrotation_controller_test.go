@@ -17,71 +17,25 @@ limitations under the License.
 package controller
 
 import (
-	"context"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
-
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-	securityv1alpha1 "github.com/lastseen-operator/lastseen-operator/api/v1alpha1"
+	ctrl "sigs.k8s.io/controller-runtime"
 )
 
-var _ = Describe("CredentialRotation Controller", func() {
-	Context("When reconciling a resource", func() {
-		const (
-			resourceName      = "test-resource"
-			resourceNamespace = "default"
-		)
+var _ = Describe("CredentialRotation controller", func() {
+	It("reconciles a valid resource without error (scaffold only; no business logic yet)", func() {
+		cr := validCredentialRotation()
+		Expect(k8sClient.Create(ctx, cr)).To(Succeed())
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, cr) })
 
-		ctx := context.Background()
-
-		typeNamespacedName := types.NamespacedName{
-			Name:      resourceName,
-			Namespace: resourceNamespace,
+		reconciler := &CredentialRotationReconciler{
+			Client: k8sClient,
+			Scheme: k8sClient.Scheme(),
 		}
-		credentialrotation := &securityv1alpha1.CredentialRotation{}
-
-		BeforeEach(func() {
-			By("creating the custom resource for the Kind CredentialRotation")
-			err := k8sClient.Get(ctx, typeNamespacedName, credentialrotation)
-			if err != nil && errors.IsNotFound(err) {
-				resource := &securityv1alpha1.CredentialRotation{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      resourceName,
-						Namespace: resourceNamespace,
-					},
-					// TODO(user): Specify other spec details if needed.
-				}
-				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
-			}
+		_, err := reconciler.Reconcile(ctx, ctrl.Request{
+			NamespacedName: types.NamespacedName{Name: cr.Name, Namespace: cr.Namespace},
 		})
-
-		AfterEach(func() {
-			// TODO(user): Cleanup logic after each test, like removing the resource instance.
-			resource := &securityv1alpha1.CredentialRotation{}
-			err := k8sClient.Get(ctx, typeNamespacedName, resource)
-			Expect(err).NotTo(HaveOccurred())
-
-			By("Cleanup the specific resource instance CredentialRotation")
-			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
-		})
-		It("should successfully reconcile the resource", func() {
-			By("Reconciling the created resource")
-			controllerReconciler := &CredentialRotationReconciler{
-				Client: k8sClient,
-				Scheme: k8sClient.Scheme(),
-			}
-
-			_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: typeNamespacedName,
-			})
-			Expect(err).NotTo(HaveOccurred())
-			// TODO(user): Add more specific assertions depending on your controller's reconciliation logic.
-			// Example: If you expect a certain status condition after reconciliation, verify it here.
-		})
+		Expect(err).NotTo(HaveOccurred())
 	})
 })
