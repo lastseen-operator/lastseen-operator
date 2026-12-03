@@ -1,0 +1,5 @@
+## Append samples of your project ##
+resources:
+- security_v1alpha1_credentialrotation.yaml
+- security_v1alpha1_providerconfig.yaml
+# +kubebuilder:scaffold:manifestskustomizesamples

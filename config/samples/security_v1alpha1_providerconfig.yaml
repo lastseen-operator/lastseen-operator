@@ -1,0 +1,9 @@
+apiVersion: security.lastseen-operator.github.io/v1alpha1
+kind: ProviderConfig
+metadata:
+  labels:
+    app.kubernetes.io/name: lastseen
+    app.kubernetes.io/managed-by: kustomize
+  name: providerconfig-sample
+spec:
+  # TODO(user): Add fields here
