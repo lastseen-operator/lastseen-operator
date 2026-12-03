@@ -34,9 +34,9 @@ Allowed writes, and nothing else:
    - no input makes the reconciler return Revocable or Revoked
 
 ### 3. Secret access and the RBAC boundary
-1. Admin Secret isolation. The controller needs get on Secrets only inside its own namespace (lastseen-system), to read the credential that the provider configuration references (planned field: ProviderConfig.spec.adminSecretRef) for querying provider audit records. This is a namespaced Role, not a ClusterRole. The Secret is read with an uncached reader so that no list or watch permission is needed. In advisory mode that credential must be a read-only audit credential at the provider. The operator cannot verify the credential's scope at the provider, so this is documented and listed in docs/THREAT_MODEL.md.
+1. Admin Secret isolation. The controller needs get on Secrets only inside its own namespace (lastseen-system by default), to read the credential that the provider configuration references (field: ProviderConfig.spec.adminSecretRef) for querying provider audit records. This is a namespaced Role, not a ClusterRole. The Secret is read with an uncached reader so that no list or watch permission is needed. In advisory mode that credential must be a read-only audit credential at the provider. The operator cannot verify the credential's scope at the provider, so this is documented and listed in docs/THREAT_MODEL.md.
 2. No application Secret access. In versions 0.x the operator does not request get, list or watch on Secrets in any other namespace. Evidence comes from two sources:
-   - provider telemetry (primary): whether the old credential's upstream identity (planned field: upstreamIdentity.identifier) was used recently according to the provider's own records
+   - provider telemetry (primary): whether the old credential's upstream identity (field: spec.target.identity) was used recently according to the provider's own records
    - cluster signals (supporting): workload rollout state (status observedGeneration at least generation, updated and available replica counts, the Progressing condition), pod start times, and a rotation reference time to be defined on Day 1 (candidates: External Secrets Operator status, or a rotation time declared in the custom resource)
 3. Limits, recorded in docs/THREAT_MODEL.md:
    - the operator cannot check whether a Secret key was actually changed before a rollout
@@ -76,7 +76,7 @@ A new ADR must approve the revocation milestone. It must cover the approval mech
 - Rely on code review alone: rejected. It gives no mechanical guarantee.
 - Approval by annotation only: rejected for the future model because it does not separate approvers from editors.
 
-## Open questions (resolve on Day 1)
+## Open questions (resolved in ADR 002 and ADR 003)
 - What is the rotation reference time, and where does it come from?
 - If application Secrets are never read, what are the planned fields oldKeyField and newKeyField used for? Keep them only if they are non-secret identifiers.
 - Which exact RBAC marker form produces a namespaced Role, and does a get-only uncached read work as expected (see row 1l in docs/VERIFICATION_RESULTS.md)?
