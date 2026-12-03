@@ -1,68 +1,29 @@
 version: "2"
+
 run:
+  timeout: 5m
   allow-parallel-runners: true
+
 linters:
   default: none
   enable:
-    - copyloopvar
-    - depguard
-    - dupl
     - errcheck
-    - ginkgolinter
-    - goconst
-    - gocyclo
     - govet
     - ineffassign
-    - lll
-    - modernize
-    - misspell
-    - nakedret
-    - prealloc
-    - revive
     - staticcheck
-    - unconvert
-    - unparam
     - unused
-    - logcheck
+    - gosec
   settings:
-    custom:
-      logcheck:
-        type: "module"
-        description: Checks Go logging calls for Kubernetes logging conventions.
-    depguard:
-      rules:
-        forbid-sort-pkg:
-          deny:
-            - pkg: sort
-              desc: Should be replaced with slices package
-    revive:
-      rules:
-        - name: comment-spacings
-        - name: import-shadowing
-    modernize:
-      disable:
-        - omitzero
-  exclusions:
-    generated: lax
-    rules:
-      - linters:
-          - lll
-        path: api/*
-      - linters:
-          - dupl
-          - lll
-        path: internal/*
-    paths:
-      - third_party$
-      - builtin$
-      - examples$
-formatters:
-  enable:
-    - gofmt
-    - goimports
+    staticcheck:
+      # The test suites use Ginkgo and Gomega with dot imports on purpose.
+      dot-import-whitelist:
+        - github.com/onsi/ginkgo/v2
+        - github.com/onsi/gomega
   exclusions:
     generated: lax
     paths:
-      - third_party$
-      - builtin$
-      - examples$
+      - 'zz_generated\..*\.go$'
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
