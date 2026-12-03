@@ -1,9 +1,18 @@
 apiVersion: security.lastseen-operator.github.io/v1alpha1
 kind: ProviderConfig
 metadata:
-  labels:
-    app.kubernetes.io/name: lastseen
-    app.kubernetes.io/managed-by: kustomize
-  name: providerconfig-sample
+  name: postgres-main
 spec:
-  # TODO(user): Add fields here
+  type: postgresql
+  postgresql:
+    host: db.example.internal
+    port: 5432
+    database: app
+    sslMode: verify-full
+  # The Secret lives in the operator's own namespace and holds a READ-ONLY audit credential.
+  adminSecretRef:
+    name: lastseen-audit-credential
+    usernameKey: username
+    passwordKey: password
+  allowedNamespaces:
+    - payments

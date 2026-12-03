@@ -18,44 +18,111 @@ package v1alpha1
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
-// NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
+// ProviderType selects the provider.
+// +kubebuilder:validation:Enum=postgresql;aws-iam
+type ProviderType string
 
-// ProviderConfigSpec defines the desired state of ProviderConfig
-type ProviderConfigSpec struct {
-	// INSERT ADDITIONAL SPEC FIELDS - desired state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
-	// The following markers will use OpenAPI v3 schema to validate the value
-	// More info: https://book.kubebuilder.io/reference/markers/crd-validation.html
+const (
+	ProviderTypePostgreSQL ProviderType = "postgresql"
+	ProviderTypeAWSIAM     ProviderType = "aws-iam"
+)
 
-	// foo is an example field of ProviderConfig. Edit providerconfig_types.go to remove/update
-	// +optional
-	Foo *string `json:"foo,omitempty"`
+// PostgresqlConfig holds non-secret PostgreSQL connection details.
+// +kubebuilder:validation:XValidation:rule="!self.host.contains('@') && !self.host.contains('/') && !self.host.contains(':')",message="host must be a DNS name or IPv4 address, not a connection string (no '@', '/' or ':'); IPv6 literals are not supported in v1alpha1",reason="FieldValueInvalid"
+type PostgresqlConfig struct {
+	// host is a DNS name or IPv4 address.
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Host string `json:"host"`
+
+	// +required
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port int32 `json:"port"`
+
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9_.-]+$`
+	Database string `json:"database"`
+
+	// sslMode must encrypt the connection (docs/adr/003).
+	// +required
+	// +kubebuilder:validation:Enum=require;verify-ca;verify-full
+	SSLMode string `json:"sslMode"`
 }
 
-// ProviderConfigStatus defines the observed state of ProviderConfig.
+// AwsIamConfig holds non-secret AWS IAM details.
+type AwsIamConfig struct {
+	// region is an AWS region name such as us-east-1.
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=32
+	// +kubebuilder:validation:Pattern=`^[a-z]{2}(-[a-z]+)+-[0-9]+$`
+	Region string `json:"region"`
+}
+
+// AdminSecretRef names the Secret that holds the read-only audit credential.
+// The Secret lives in the operator's own namespace, read from POD_NAMESPACE
+// (docs/adr/003). It has no namespace field. Only names are stored here.
+type AdminSecretRef struct {
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
+	Name string `json:"name"`
+
+	// usernameKey is the key holding the user name (or the access key ID for aws-iam).
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[-._a-zA-Z0-9]+$`
+	UsernameKey string `json:"usernameKey"`
+
+	// passwordKey is the key holding the password (or the secret access key for aws-iam).
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[-._a-zA-Z0-9]+$`
+	PasswordKey string `json:"passwordKey"`
+}
+
+// ProviderConfigSpec configures one provider connection.
+// +kubebuilder:validation:XValidation:rule="(self.type == 'postgresql' && has(self.postgresql) && !has(self.awsIam)) || (self.type == 'aws-iam' && has(self.awsIam) && !has(self.postgresql))",message="exactly one provider block must be set, and it must match type",reason="FieldValueInvalid"
+type ProviderConfigSpec struct {
+	// +required
+	Type ProviderType `json:"type"`
+
+	// +optional
+	Postgresql *PostgresqlConfig `json:"postgresql,omitempty"`
+
+	// +optional
+	AwsIam *AwsIamConfig `json:"awsIam,omitempty"`
+
+	// +required
+	AdminSecretRef AdminSecretRef `json:"adminSecretRef"`
+
+	// allowedNamespaces limits which namespaces may use this config (confused-deputy guard).
+	// The reconciler enforces it; CEL cannot check other objects.
+	// +required
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=50
+	// +listType=set
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=63
+	// +kubebuilder:validation:items:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	AllowedNamespaces []string `json:"allowedNamespaces"`
+}
+
+// ProviderConfigStatus is the observed state.
 type ProviderConfigStatus struct {
-	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
-
-	// For Kubernetes API conventions, see:
-	// https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#typical-status-properties
-
-	// conditions represent the current state of the ProviderConfig resource.
-	// Each condition has a unique type and reflects the status of a specific aspect of the resource.
-	//
-	// Standard condition types include:
-	// - "Available": the resource is fully functional
-	// - "Progressing": the resource is being created or updated
-	// - "Degraded": the resource failed to reach or maintain its desired state
-	//
-	// The status of each condition is one of True, False, or Unknown.
+	// +optional
+	// +kubebuilder:validation:MaxItems=16
 	// +listType=map
 	// +listMapKey=type
-	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
@@ -63,35 +130,27 @@ type ProviderConfigStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster
 
-// ProviderConfig is the Schema for the providerconfigs API
+// ProviderConfig configures how the operator reads usage records from one provider.
 type ProviderConfig struct {
-	metav1.TypeMeta `json:",inline"`
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
 
-	// metadata is a standard object metadata
-	// +optional
-	metav1.ObjectMeta `json:"metadata,omitzero"`
-
-	// spec defines the desired state of ProviderConfig
 	// +required
 	Spec ProviderConfigSpec `json:"spec"`
 
-	// status defines the observed state of ProviderConfig
 	// +optional
-	Status ProviderConfigStatus `json:"status,omitzero"`
+	Status ProviderConfigStatus `json:"status,omitempty"`
 }
 
 // +kubebuilder:object:root=true
 
-// ProviderConfigList contains a list of ProviderConfig
+// ProviderConfigList contains a list of ProviderConfig.
 type ProviderConfigList struct {
 	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitzero"`
+	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []ProviderConfig `json:"items"`
 }
 
 func init() {
-	SchemeBuilder.Register(func(s *runtime.Scheme) error {
-		s.AddKnownTypes(SchemeGroupVersion, &ProviderConfig{}, &ProviderConfigList{})
-		return nil
-	})
+	SchemeBuilder.Register(&ProviderConfig{}, &ProviderConfigList{})
 }

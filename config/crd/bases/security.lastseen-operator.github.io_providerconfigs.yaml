@@ -17,7 +17,8 @@ spec:
   - name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: ProviderConfig is the Schema for the providerconfigs API
+        description: ProviderConfig configures how the operator reads usage records
+          from one provider.
         properties:
           apiVersion:
             description: |-
@@ -37,27 +38,122 @@ spec:
           metadata:
             type: object
           spec:
-            description: spec defines the desired state of ProviderConfig
+            description: ProviderConfigSpec configures one provider connection.
             properties:
-              foo:
-                description: foo is an example field of ProviderConfig. Edit providerconfig_types.go
-                  to remove/update
+              adminSecretRef:
+                description: |-
+                  AdminSecretRef names the Secret that holds the read-only audit credential.
+                  The Secret lives in the operator's own namespace, read from POD_NAMESPACE
+                  (docs/adr/003). It has no namespace field. Only names are stored here.
+                properties:
+                  name:
+                    maxLength: 253
+                    minLength: 1
+                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                    type: string
+                  passwordKey:
+                    description: passwordKey is the key holding the password (or the
+                      secret access key for aws-iam).
+                    maxLength: 253
+                    minLength: 1
+                    pattern: ^[-._a-zA-Z0-9]+$
+                    type: string
+                  usernameKey:
+                    description: usernameKey is the key holding the user name (or
+                      the access key ID for aws-iam).
+                    maxLength: 253
+                    minLength: 1
+                    pattern: ^[-._a-zA-Z0-9]+$
+                    type: string
+                required:
+                - name
+                - passwordKey
+                - usernameKey
+                type: object
+              allowedNamespaces:
+                description: |-
+                  allowedNamespaces limits which namespaces may use this config (confused-deputy guard).
+                  The reconciler enforces it; CEL cannot check other objects.
+                items:
+                  maxLength: 63
+                  minLength: 1
+                  pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                  type: string
+                maxItems: 50
+                minItems: 1
+                type: array
+                x-kubernetes-list-type: set
+              awsIam:
+                description: AwsIamConfig holds non-secret AWS IAM details.
+                properties:
+                  region:
+                    description: region is an AWS region name such as us-east-1.
+                    maxLength: 32
+                    minLength: 1
+                    pattern: ^[a-z]{2}(-[a-z]+)+-[0-9]+$
+                    type: string
+                required:
+                - region
+                type: object
+              postgresql:
+                description: PostgresqlConfig holds non-secret PostgreSQL connection
+                  details.
+                properties:
+                  database:
+                    maxLength: 63
+                    minLength: 1
+                    pattern: ^[A-Za-z0-9_.-]+$
+                    type: string
+                  host:
+                    description: host is a DNS name or IPv4 address.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                  port:
+                    format: int32
+                    maximum: 65535
+                    minimum: 1
+                    type: integer
+                  sslMode:
+                    description: sslMode must encrypt the connection (docs/adr/003).
+                    enum:
+                    - require
+                    - verify-ca
+                    - verify-full
+                    type: string
+                required:
+                - database
+                - host
+                - port
+                - sslMode
+                type: object
+                x-kubernetes-validations:
+                - message: host must be a DNS name or IPv4 address, not a connection
+                    string (no '@', '/' or ':'); IPv6 literals are not supported in
+                    v1alpha1
+                  reason: FieldValueInvalid
+                  rule: '!self.host.contains(''@'') && !self.host.contains(''/'')
+                    && !self.host.contains('':'')'
+              type:
+                description: ProviderType selects the provider.
+                enum:
+                - postgresql
+                - aws-iam
                 type: string
+            required:
+            - adminSecretRef
+            - allowedNamespaces
+            - type
             type: object
+            x-kubernetes-validations:
+            - message: exactly one provider block must be set, and it must match type
+              reason: FieldValueInvalid
+              rule: (self.type == 'postgresql' && has(self.postgresql) && !has(self.awsIam))
+                || (self.type == 'aws-iam' && has(self.awsIam) && !has(self.postgresql))
           status:
-            description: status defines the observed state of ProviderConfig
+            description: ProviderConfigStatus is the observed state.
             properties:
               conditions:
-                description: |-
-                  conditions represent the current state of the ProviderConfig resource.
-                  Each condition has a unique type and reflects the status of a specific aspect of the resource.
-
-                  Standard condition types include:
-                  - "Available": the resource is fully functional
-                  - "Progressing": the resource is being created or updated
-                  - "Degraded": the resource failed to reach or maintain its desired state
-
-                  The status of each condition is one of True, False, or Unknown.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -112,6 +208,7 @@ spec:
                   - status
                   - type
                   type: object
+                maxItems: 16
                 type: array
                 x-kubernetes-list-map-keys:
                 - type

@@ -33,9 +33,12 @@ type CredentialRotationReconciler struct {
 	Scheme *runtime.Scheme
 }
 
-// +kubebuilder:rbac:groups=security.lastseen-operator.github.io,resources=credentialrotations,verbs=get;list;watch;create;update;patch;delete
+// RBAC for the advisory-only controller (docs/adr/001): read its own resources,
+// update status, and emit Events. No write access to Secrets, workloads or providers.
+// +kubebuilder:rbac:groups=security.lastseen-operator.github.io,resources=credentialrotations,verbs=get;list;watch
 // +kubebuilder:rbac:groups=security.lastseen-operator.github.io,resources=credentialrotations/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=security.lastseen-operator.github.io,resources=credentialrotations/finalizers,verbs=update
+// +kubebuilder:rbac:groups=security.lastseen-operator.github.io,resources=providerconfigs,verbs=get;list;watch
+// +kubebuilder:rbac:groups=core,resources=events,verbs=create;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.
