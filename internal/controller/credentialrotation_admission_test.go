@@ -37,7 +37,12 @@ import (
 	securityv1alpha1 "github.com/lastseen-operator/lastseen-operator/api/v1alpha1"
 )
 
-const apiVersion = "security.lastseen-operator.github.io/v1alpha1"
+const (
+	apiVersion = "security.lastseen-operator.github.io/v1alpha1"
+	testNS     = "default"
+	testDB     = "app"
+	keyName    = "name"
+)
 
 func uniqueName(prefix string) string {
 	return fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano())
@@ -45,7 +50,7 @@ func uniqueName(prefix string) string {
 
 func validCredentialRotation() *securityv1alpha1.CredentialRotation {
 	return &securityv1alpha1.CredentialRotation{
-		ObjectMeta: metav1.ObjectMeta{Name: uniqueName("rot"), Namespace: "default"},
+		ObjectMeta: metav1.ObjectMeta{Name: uniqueName("rot"), Namespace: testNS},
 		Spec: securityv1alpha1.CredentialRotationSpec{
 			TargetSecretRef: securityv1alpha1.SecretNameRef{Name: "db-creds"},
 			ProviderRef:     securityv1alpha1.ProviderRef{Name: "pg-main"},
@@ -66,7 +71,7 @@ func validProviderConfig() *securityv1alpha1.ProviderConfig {
 			Postgresql: &securityv1alpha1.PostgresqlConfig{
 				Host:     "db.example.internal",
 				Port:     5432,
-				Database: "app",
+				Database: testDB,
 				SSLMode:  "verify-full",
 			},
 			AdminSecretRef: securityv1alpha1.AdminSecretRef{
@@ -74,7 +79,7 @@ func validProviderConfig() *securityv1alpha1.ProviderConfig {
 				UsernameKey: "username",
 				PasswordKey: "password",
 			},
-			AllowedNamespaces: []string{"default"},
+			AllowedNamespaces: []string{testNS},
 		},
 	}
 }
@@ -104,14 +109,14 @@ var _ = Describe("CredentialRotation admission", func() {
 	})
 
 	It("defaults revocationPolicy when the whole object is absent", func() {
-		u := &unstructured.Unstructured{Object: map[string]interface{}{
+		u := &unstructured.Unstructured{Object: map[string]any{
 			"apiVersion": apiVersion,
 			"kind":       "CredentialRotation",
-			"metadata":   map[string]interface{}{"name": uniqueName("rot"), "namespace": "default"},
-			"spec": map[string]interface{}{
-				"targetSecretRef": map[string]interface{}{"name": "db-creds"},
-				"providerRef":     map[string]interface{}{"name": "pg-main"},
-				"target":          map[string]interface{}{"identity": "app_user"},
+			"metadata":   map[string]any{keyName: uniqueName("rot"), "namespace": testNS},
+			"spec": map[string]any{
+				"targetSecretRef": map[string]any{keyName: "db-creds"},
+				"providerRef":     map[string]any{keyName: "pg-main"},
+				"target":          map[string]any{"identity": "app_user"},
 			},
 		}}
 		mustCreate(u)
@@ -223,7 +228,7 @@ var _ = Describe("CredentialRotation admission", func() {
 		mustCreate(cr)
 		cr.Status.DiscoveredConsumers = []securityv1alpha1.DiscoveredConsumer{{
 			Kind:     securityv1alpha1.ConsumerKind("Deployment"),
-			Name:     "app",
+			Name:     testDB,
 			Schedule: "*/5 * * * *",
 			Edge:     securityv1alpha1.ConsumerEdge("observed"),
 		}}
@@ -273,21 +278,21 @@ var _ = Describe("ProviderConfig admission", func() {
 	)
 
 	It("(c, replaced) does not store a namespace in adminSecretRef", func() {
-		u := &unstructured.Unstructured{Object: map[string]interface{}{
+		u := &unstructured.Unstructured{Object: map[string]any{
 			"apiVersion": apiVersion,
 			"kind":       "ProviderConfig",
-			"metadata":   map[string]interface{}{"name": uniqueName("pg")},
-			"spec": map[string]interface{}{
+			"metadata":   map[string]any{keyName: uniqueName("pg")},
+			"spec": map[string]any{
 				"type": "postgresql",
-				"postgresql": map[string]interface{}{
+				"postgresql": map[string]any{
 					"host": "db.example.internal", "port": int64(5432),
-					"database": "app", "sslMode": "verify-full",
+					"database": testDB, "sslMode": "verify-full",
 				},
-				"adminSecretRef": map[string]interface{}{
-					"name": "admin-audit", "usernameKey": "username",
-					"passwordKey": "password", "namespace": "default",
+				"adminSecretRef": map[string]any{
+					keyName: "admin-audit", "usernameKey": "username",
+					"passwordKey": "password", "namespace": testNS,
 				},
-				"allowedNamespaces": []interface{}{"default"},
+				"allowedNamespaces": []any{testNS},
 			},
 		}}
 		mustCreate(u)
