@@ -1,0 +1,33 @@
+- name: good first issue
+  color: 7057ff
+  description: Good for newcomers
+- name: help wanted
+  color: 008672
+  description: Extra attention is welcome
+- name: kind/bug
+  color: d73a4a
+  description: Something is broken
+- name: kind/feature
+  color: a2eeef
+  description: New capability
+- name: kind/docs
+  color: 0075ca
+  description: Documentation
+- name: kind/provider-request
+  color: fbca04
+  description: Request for a new provider
+- name: area/api
+  color: c5def5
+  description: Custom resource definitions and API types
+- name: area/controller
+  color: c5def5
+  description: Reconcilers
+- name: area/providers
+  color: c5def5
+  description: Provider adapters
+- name: area/security
+  color: b60205
+  description: Security-relevant change
+- name: area/ci
+  color: c5def5
+  description: Build and CI

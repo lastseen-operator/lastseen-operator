@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/lastseen-operator/lastseen-operator/discussions
+    about: Ask questions or discuss ideas before opening an issue.
+  - name: Report a security problem privately
+    url: https://github.com/lastseen-operator/lastseen-operator/security/advisories/new
+    about: Do not open a public issue for security problems.

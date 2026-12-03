@@ -1,0 +1,28 @@
+name: Provider request
+description: Ask for support for a new credential provider
+labels: ["kind/provider-request", "area/providers"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A provider must be readable without changing anything. Never paste credentials.
+  - type: input
+    id: provider
+    attributes:
+      label: Provider name and link to its documentation
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: What usage records does it expose?
+      description: For example last-used timestamps or audit logs, how long they are kept, and how delayed they are.
+    validations:
+      required: true
+  - type: textarea
+    id: access
+    attributes:
+      label: Can a read-only credential be used?
+      description: Describe the permissions needed to read usage records and nothing else.
+    validations:
+      required: true

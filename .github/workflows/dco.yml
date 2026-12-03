@@ -1,0 +1,42 @@
+name: DCO
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  dco:
+    name: Signed-off-by check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify every commit is signed off
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          commits="$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/commits" \
+            --jq '.[] | [.sha, .commit.author.email, (.author.login // ""), (.parents | length), (.commit.message | @base64)] | @tsv')"
+          failed=0
+          while IFS=$'\t' read -r sha author_email author_login parents msg_b64; do
+            [ -z "${sha}" ] && continue
+            if [ "${parents}" -gt 1 ]; then continue; fi
+            if [ "${author_login}" = "dependabot[bot]" ]; then continue; fi
+            msg="$(printf '%s' "${msg_b64}" | base64 -d)"
+            ok=0
+            while IFS= read -r line; do
+              case "${line}" in
+                "Signed-off-by: "*"<${author_email}>") ok=1 ;;
+              esac
+            done < <(printf '%s\n' "${msg}" | grep '^Signed-off-by: ' || true)
+            if [ "${ok}" -ne 1 ]; then
+              echo "::error::Commit ${sha} has no Signed-off-by line matching its author email. Use git commit -s. See CONTRIBUTING.md."
+              failed=1
+            fi
+          done <<< "${commits}"
+          exit "${failed}"
