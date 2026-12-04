@@ -1,0 +1,5 @@
+go test fuzz v1
+string("AKIAIOSFODNN7EXAMPLE")
+string("key=")
+string("&next=1")
+int(7)

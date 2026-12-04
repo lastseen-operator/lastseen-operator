@@ -1,0 +1,5 @@
+go test fuzz v1
+string("[REDACTED]-extra-text")
+string("x")
+string("y")
+int(1)
