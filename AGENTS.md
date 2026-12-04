@@ -12,6 +12,7 @@ lastseen-operator is a Kubernetes operator (Go, kubebuilder v4, controller-runti
 2. docs/PROJECT_VARS.md (names, group, module)
 3. api/v1alpha1/*_types.go and PROJECT
 4. docs/VERIFICATION_RESULTS.md (what is confirmed and what is not)
+5. docs/ARCHITECTURE.md and docs/THREAT_MODEL.md (components and honest limits)
 
 ## Hard rules
 
@@ -30,6 +31,13 @@ lastseen-operator is a Kubernetes operator (Go, kubebuilder v4, controller-runti
 - Inject the clock. Never call time.Now() in logic that tests cover.
 - Messages written to status or Events come from fixed templates, never from provider output.
 - Error messages say what happened and what to do, and link to docs for specialist terms.
+
+## Redaction and providers
+
+- Log through a sink wrapped by internal/redact (NewLogSink). Write Event messages and status text with Registry.Message, which redacts before it clips.
+- Register every secret value the process holds. If Register returns ErrTooShort, ErrLowEntropy or ErrCollidesWithMarker, stop using that credential and report CredentialNotRedactable. Never carry on without redaction.
+- A provider is read-only and returns zero Evidence on any error. NotUsed proves non-use only with Full coverage. Every provider must pass internal/provider/conformance.
+- YAML in docs/*.md needs a lastseen-* tag (see CONTRIBUTING.md). docs/docs_test.go checks it against the real CRDs.
 
 ## Generated files
 
