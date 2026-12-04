@@ -1,6 +1,6 @@
 # 003. Admin credential reference and validation limits
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-03
 - Deciders: Varun Nair (sole maintainer)
 

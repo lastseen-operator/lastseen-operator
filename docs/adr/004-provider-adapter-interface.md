@@ -1,6 +1,6 @@
 # 004. Provider adapter interface
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-02
 - Deciders: Varun Nair (sole maintainer)
 
