@@ -187,3 +187,15 @@ A provider that fails the suite is not accepted.
 - ErrNotFound means only that the credential identifier is unknown to the provider. Any other missing thing (a log endpoint, an API path, a disabled audit feature) is reported as ErrUnsupported or ErrInvalidRequest. No error of any kind may produce a confident NotUsed.
 - The conformance package is internal/provider/conformance.
 - A provider error carries a sentinel Kind, so errors.Is works after the error passes through the redaction package's SanitizeError. Code must map typed errors to these sentinels before wrapping, because SanitizeError deliberately supports errors.Is only.
+
+## Amendment (Day 2): evidence window
+- Evidence.WindowEnd is the request's Now minus the provider's MaxLag, and WindowStart is WindowEnd minus the requested Window. A window that ended at Now could never be fully covered when records arrive late, so a provider reports the window it can really answer for.
+- Evidence.ObservedAt is the request's Now, never the wall clock, so results are deterministic.
+- A NotUsed observation proves non-use only when Coverage is Full (Evidence.IsConfidentNotUsed).
+- On an error a provider returns zero Evidence. A cancelled or expired context is reported as an ErrTransient provider error that wraps the context's error, so errors.Is(err, context.Canceled) still works.
+
+## Amendment (Day 2): evidence window
+- Evidence.WindowEnd is the request's Now minus the provider's MaxLag, and WindowStart is WindowEnd minus the requested Window. A window that ended at Now could never be fully covered when records arrive late, so a provider reports the window it can really answer for.
+- Evidence.ObservedAt is the request's Now, never the wall clock, so results are deterministic.
+- A NotUsed observation proves non-use only when Coverage is Full (Evidence.IsConfidentNotUsed).
+- On an error a provider returns zero Evidence. A cancelled or expired context is reported as an ErrTransient provider error that wraps the context's error, so errors.Is(err, context.Canceled) still works.
