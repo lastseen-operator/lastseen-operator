@@ -40,3 +40,8 @@ Day 1 freezes the v1alpha1 schema. Afterwards, changes need an ADR. The operator
 - Optional usernameKey for future token providers: rejected as speculative. Relaxing a required field later is backward compatible and needs an ADR.
 - Free-text reasons: rejected. They are unfilterable and risk leaking provider output.
 - A finalizer constant now: rejected as speculative.
+
+## Amendment (Day 2): the two terminal phases
+- Failed: the operator cannot evaluate the rotation and a human must act. Causes are an invalid or unreachable ProviderConfig that will not recover, a permanent provider error, or a credential that cannot be redacted safely (ADR 005). Failed is terminal for the object; fix the cause and create a new CredentialRotation.
+- RolledBack: after Distributed, the operator observes a consumer that had rolled referencing the old key again. It is detectable only for consumers that expose key names. The verdict is Blocked. RolledBack is terminal; start a new rotation.
+- Neither phase can lead to Revocable or Revoked (ADR 001).

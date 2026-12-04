@@ -9,3 +9,5 @@
 | 004 | Provider adapter interface | Proposed |
 
 ADR numbers are never reused or renumbered. Each ADR has Context, Decision, Consequences and Alternatives.
+| 005 | Zero-secret rule and its enforcement | Proposed |
+| 006 | Confidence tiers for gate verdicts | Proposed |
