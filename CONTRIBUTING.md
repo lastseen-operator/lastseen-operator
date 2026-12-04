@@ -43,3 +43,14 @@ Significant decisions are recorded as architecture decision records in docs/adr 
 ## Reporting security problems
 
 Do not use public issues. See SECURITY.md.
+
+## Documentation examples
+
+Every YAML block in docs/*.md must carry one of these tags after the word yaml. A test (docs/docs_test.go) checks them against the real CRDs:
+
+- lastseen-example: must be accepted by the API server.
+- lastseen-example-rejected: must be rejected. The first line is a comment of the form "# expect: some text" that the rejection message must contain.
+- lastseen-status-example: a whole object including status, which must be accepted.
+- lastseen-not-a-resource: any other YAML, not checked.
+
+Never put a secret value in an example, not even a fake one that looks real.
