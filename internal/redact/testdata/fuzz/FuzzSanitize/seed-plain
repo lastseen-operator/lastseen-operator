@@ -1,0 +1,5 @@
+go test fuzz v1
+string("hunter2-Passw0rd!")
+string("prefix ")
+string(" suffix")
+int(0)
