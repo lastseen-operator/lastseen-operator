@@ -342,7 +342,7 @@ func checkNoSecrets(f Fixture) []string {
 			continue
 		}
 		texts := map[string]string{
-			"the evidence":     fmt.Sprintf("%+v %#v", o.ev, o.ev),
+			"the evidence":      fmt.Sprintf("%+v %#v", o.ev, o.ev),
 			"the logged output": b.Output(),
 		}
 		if o.err != nil {
