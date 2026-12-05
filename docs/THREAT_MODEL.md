@@ -87,6 +87,18 @@ Some consumers of a credential cannot be found by looking at Kubernetes:
 
 **Consequence: Kubernetes discovery alone can never produce high confidence that revoking is safe.** A workload list that is complete for the cluster is still silent about everything above. Only provider evidence that covers the whole window can raise confidence, and even that cannot see an idle connection that used no records (docs/adr/006).
 
+### Limits of workload discovery
+
+19. The scanner reads the pod templates of Deployments, StatefulSets, DaemonSets, CronJobs and Jobs only. Bare Pods, ReplicaSets, ReplicationControllers and custom workload kinds (for example Argo Rollouts, Knative services, or resources owned by other operators) are not scanned. A test pins the bare Pod case.
+20. A reference is found by the Secret's name. A copy of the credential under another name, or in another namespace or cluster, is invisible.
+21. Several older in-tree volume types can name a Secret (for example azureFile, cephfs, rbd, iscsi, flexVolume, scaleIO, storageos, cinder). They are not inspected. UNVERIFIED: check the current PodSpec API reference for the full list.
+22. CSI drivers that read Secrets through their own resources (for example a SecretProviderClass) are invisible. Only `nodePublishSecretRef` is read.
+23. References created by annotations or by an injecting webhook are not visible in the template.
+24. A template says what **new** pods will use, not what the **running** pods use. Rollout checks are a separate step.
+25. A finished Job that is not owned by a CronJob is still reported as a consumer. It cannot use the Secret again, but the scanner does not yet tell finished and active Jobs apart.
+26. A Job that uses the Secret the same way as its CronJob is folded into the CronJob. A Job that has since been deleted and recreated from the same template is indistinguishable from the CronJob's own use.
+27. The scanner reports at most 500 matching consumers. More than that is reported as truncated, and truncation lowers confidence (docs/adr/006).
+
 ## Out of scope in 0.x
 
 Revoking credentials, rotating secrets, restarting workloads, and any action on a provider.

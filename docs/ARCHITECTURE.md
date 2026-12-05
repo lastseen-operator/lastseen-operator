@@ -177,3 +177,18 @@ status:
 ## Error handling
 
 Provider errors carry one of seven kinds (docs/adr/004). The reconciler retries `ErrTransient` and `ErrRateLimited` with backoff, reports `ErrUnauthorized` as a condition with a long backoff, treats `ErrNotFound` and `ErrRetentionExceeded` as unknown evidence (never as "not used"), and reports `ErrUnsupported` and `ErrInvalidRequest` as permanent conditions until the object changes.
+
+## Discovery (workload scanner)
+
+`internal/discovery` finds workloads that reference one Secret, by reading their pod templates. It is pure inspection.
+
+- It lists Deployments, StatefulSets, DaemonSets, CronJobs and Jobs in **one namespace**, page by page. It never reads a Secret, never calls Get, and never lists across namespaces. A test wraps the reader and fails if any of this happens.
+- It reads these places in a template: environment variables and `envFrom` (containers and init containers), Secret volumes and projected volumes (with their `items` filters), CSI `nodePublishSecretRef`, and `imagePullSecrets`. It honours `optional` and flags `subPath` mounts.
+- Every consumer it returns has edge `inferred`: the link comes from a template, not from a running pod.
+- A Job started by a CronJob is folded into that CronJob only if the CronJob also references the Secret and the Job uses it the same way. Otherwise the Job is kept, because it may still use an older key.
+- It returns at most 500 matching consumers and marks the result truncated beyond that. The API shows at most 50 (see docs/adr/002).
+- On any error it returns no result. The controller must treat that as Blocked.
+
+How the cache is scoped when the scanner is wired into the controller is a separate decision, to be made in its own ADR before that wiring (planned for Day 5). Until then the scanner expects a reader that talks to the API server directly.
+
+**This scanner cannot see consumers that read Secrets through the Kubernetes API, or any consumer outside the cluster.** The full list of what it cannot see is in docs/THREAT_MODEL.md. Kubernetes discovery alone can never give high confidence (docs/adr/006).
