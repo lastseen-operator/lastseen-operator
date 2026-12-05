@@ -31,6 +31,11 @@ lastseen-operator is a Kubernetes operator (Go, kubebuilder v4, controller-runti
 - Messages written to status or Events come from fixed templates, never from provider output.
 - Error messages say what happened and what to do, and link to docs for specialist terms.
 
+## Discovery
+
+- internal/discovery only inspects pod templates. It never reads Secrets, never calls Get, and always lists inside one namespace with a page size. A recording reader in the tests fails on any violation.
+- If scanning fails, report Blocked. Never return a partial list as if it were complete.
+
 ## Generated files
 
 Never hand-edit zz_generated.*, config/crd/bases/*, config/rbac/role.yaml. Change the markers, then run:
