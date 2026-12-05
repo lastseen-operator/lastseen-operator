@@ -9,5 +9,9 @@
 | 004 | Provider adapter interface | Proposed |
 
 ADR numbers are never reused or renumbered. Each ADR has Context, Decision, Consequences and Alternatives.
-| 005 | Zero-secret rule and its enforcement | Proposed |
-| 006 | Confidence tiers for gate verdicts | Proposed |
+| 005 | Zero-secret rule and its enforcement | Accepted |
+| 006 | Confidence tiers for gate verdicts | Accepted |
+| 007 | PostgreSQL evidence model for old credential usage | Accepted |
+| 008 | Verdict schema v1 and additive status fields | Accepted |
+| 009 | Read-only CLI scope and exit semantics | Accepted |
+| 010 | Operator-level notifications and stateless shadow-mode report | Accepted |

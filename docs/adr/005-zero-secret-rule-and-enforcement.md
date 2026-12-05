@@ -1,6 +1,6 @@
 # 005. Zero-secret rule and its enforcement
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-04
 - Deciders: Varun Nair (sole maintainer)
 
