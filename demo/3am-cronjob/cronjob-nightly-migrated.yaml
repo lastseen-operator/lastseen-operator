@@ -1,0 +1,26 @@
+# Same CronJob after migration: now references db-creds-v2.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nightly-reconciler
+  namespace: lastseen-demo
+  labels:
+    app.kubernetes.io/name: nightly-reconciler
+    app.kubernetes.io/part-of: lastseen-demo
+spec:
+  schedule: "0 3 * * *"
+  suspend: true
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: reconciler
+              image: registry.k8s.io/pause:3.10
+              env:
+                - name: DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: db-creds-v2
+                      key: password
