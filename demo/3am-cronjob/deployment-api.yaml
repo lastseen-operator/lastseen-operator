@@ -1,0 +1,29 @@
+# replicas: 0 keeps RAM use at zero on small VMs. The Deployment is already
+# migrated to db-creds-v2; Lastseen only reads the reference, never a value.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-api
+  namespace: lastseen-demo
+  labels:
+    app.kubernetes.io/name: payments-api
+    app.kubernetes.io/part-of: lastseen-demo
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payments-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: payments-api
+    spec:
+      containers:
+        - name: api
+          image: registry.k8s.io/pause:3.10
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-creds-v2
+                  key: password

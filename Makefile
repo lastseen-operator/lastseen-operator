@@ -298,6 +298,19 @@ $(GOVULNCHECK): $(LOCALBIN)
 vuln: govulncheck ## Scan dependencies and code for known vulnerabilities.
 	"$(GOVULNCHECK)" ./...
 
+##@ Demo
+
+.PHONY: demo demo-clean
+demo: ## Run the reproducible 3am-cronjob demo (needs kind, or use run.sh --use-current-context).
+	./demo/3am-cronjob/run.sh
+
+demo-clean: ## Delete the kind cluster 'lastseen-demo' if kind is installed.
+	@if command -v $(KIND) >/dev/null 2>&1; then \
+		$(KIND) delete cluster --name lastseen-demo; \
+	else \
+		echo "kind is not installed; nothing to clean."; \
+	fi
+
 .PHONY: vuln-local
 vuln-local: govulncheck ## Scan only cmd and internal (lighter on a small VM). CI keeps the full vuln target.
 	"$(GOVULNCHECK)" ./cmd/... ./internal/...
