@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/lastseen-operator/lastseen-operator/schemas/lastseen.scan.v1.schema.json",
+  "title": "kubectl-lastseen scan output, version 1",
+  "description": "JSON written by 'kubectl-lastseen scan --output json' on exit codes 0 and 2. Exit code 1 writes nothing to stdout.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "namespace", "secret", "result", "exitCode", "advisory", "scan", "verdict"],
+  "properties": {
+    "schemaVersion": { "const": "lastseen.scan/v1" },
+    "namespace": { "type": "string", "minLength": 1 },
+    "secret": { "type": "string", "minLength": 1 },
+    "result": { "enum": ["NoKnownConsumers", "ConsumersFound", "ScanIncomplete"] },
+    "exitCode": { "type": "integer", "enum": [0, 2] },
+    "advisory": { "type": "string", "minLength": 1 },
+    "scan": { "$ref": "#/$defs/scan" },
+    "keyCheck": { "$ref": "#/$defs/keyCheck" },
+    "verdict": { "$ref": "#/$defs/verdictEnvelope" }
+  },
+  "$defs": {
+    "scan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["complete", "truncated", "forbidden", "consumers"],
+      "properties": {
+        "complete": { "type": "boolean" },
+        "truncated": { "type": "boolean" },
+        "forbidden": { "type": "boolean" },
+        "error": { "type": "string" },
+        "consumers": { "type": "array", "items": { "$ref": "#/$defs/consumer" } }
+      }
+    },
+    "consumer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "edge", "referenceKinds"],
+      "properties": {
+        "kind": { "enum": ["CronJob", "DaemonSet", "Deployment", "Job", "StatefulSet"] },
+        "name": { "type": "string", "minLength": 1 },
+        "schedule": { "type": "string" },
+        "edge": { "enum": ["inferred", "observed"] },
+        "referenceKinds": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "keyCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "secretFound", "secretKeys", "referencedKeys", "missingKeys"],
+      "description": "Key names only. Values, lengths and hashes are never present.",
+      "properties": {
+        "status": { "enum": ["Complete", "MissingKeys", "SecretNotFound", "SecretForbidden"] },
+        "secretFound": { "type": "boolean" },
+        "secretKeys": { "type": "array", "items": { "type": "string" } },
+        "referencedKeys": { "type": "array", "items": { "type": "string" } },
+        "missingKeys": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "verdictEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "verdict"],
+      "properties": {
+        "schemaVersion": { "const": "lastseen.verdict/v1" },
+        "verdict": { "$ref": "#/$defs/verdict" }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "decision", "confidence", "reasons", "missingEvidence", "blindSpots", "evaluatedAt", "verdictHash"],
+      "properties": {
+        "schemaVersion": { "const": "v1" },
+        "decision": { "enum": ["Blocked"] },
+        "confidence": { "enum": ["Low", "Medium", "High"] },
+        "reasons": { "type": "array", "items": { "$ref": "#/$defs/reason" } },
+        "missingEvidence": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z_]+$" } },
+        "blindSpots": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "eligibleAt": { "type": "string" },
+        "evaluatedAt": { "type": "string", "minLength": 1 },
+        "verdictHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "reason": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "evidence"],
+      "properties": {
+        "code": { "type": "string", "pattern": "^LS-[A-Z-]+$" },
+        "evidence": { "type": "string" }
+      }
+    }
+  }
+}

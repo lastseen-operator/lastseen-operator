@@ -1,0 +1,70 @@
+{
+  "schemaVersion": "lastseen.scan/v1",
+  "namespace": "payments",
+  "secret": "db-credentials",
+  "result": "ConsumersFound",
+  "exitCode": 2,
+  "advisory": "Advisory evidence only. This command never changes anything in the cluster.",
+  "scan": {
+    "complete": true,
+    "truncated": false,
+    "forbidden": false,
+    "consumers": [
+      {
+        "kind": "CronJob",
+        "name": "nightly",
+        "schedule": "*/5 * * * *",
+        "edge": "inferred",
+        "referenceKinds": [
+          "env"
+        ]
+      },
+      {
+        "kind": "Deployment",
+        "name": "api",
+        "edge": "inferred",
+        "referenceKinds": [
+          "env"
+        ]
+      }
+    ]
+  },
+  "verdict": {
+    "schemaVersion": "lastseen.verdict/v1",
+    "verdict": {
+      "schemaVersion": "v1",
+      "decision": "Blocked",
+      "confidence": "Low",
+      "reasons": [
+        {
+          "code": "LS-CONSUMER-UNROLLED",
+          "evidence": "2 workload(s) have not rolled to the new credential: CronJob payments/nightly, Deployment payments/api."
+        },
+        {
+          "code": "LS-CONSUMER-INFERRED-UNVERIFIED",
+          "evidence": "2 workload(s) are linked by inference only: CronJob payments/nightly, Deployment payments/api."
+        },
+        {
+          "code": "LS-EVIDENCE-UNAVAILABLE",
+          "evidence": "Missing or incomplete evidence: No database provider evidence is configured, so only Kubernetes data is available."
+        },
+        {
+          "code": "LS-WINDOW-NOT-ELAPSED",
+          "evidence": "Observation window: the rollout time is not recorded, so the window has not started."
+        }
+      ],
+      "missingEvidence": [],
+      "blindSpots": [
+        "Clients outside the cluster (laptops, scripts, other clusters) are seen only if they connect to the database while sampling is running.",
+        "Sampling is periodic (every 15 seconds), so a connection shorter than the sampling interval can be missed.",
+        "A workload that uses the credential less often than the observation window may not be seen.",
+        "Consumers that read Secrets through the Kubernetes API at runtime, with no visible mount or reference, may not be discovered.",
+        "Copies of the credential in other systems (CI, vaults, config files) are not visible to this operator.",
+        "For irregular CronJob schedules (for example month-end), the period is measured from one pair of upcoming runs and may be shorter than the longest real gap.",
+        "This result is advisory evidence. It does not prove that revoking the old credential will cause no outage."
+      ],
+      "evaluatedAt": "2026-12-06T12:00:00Z",
+      "verdictHash": "d3e069f68584911485e69a228d775e7b96da40bfb07f1679a09d0664beafac40"
+    }
+  }
+}

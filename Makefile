@@ -114,8 +114,16 @@ lint-config: golangci-lint ## Verify golangci-lint linter configuration
 ##@ Build
 
 .PHONY: build
-build: manifests generate fmt vet ## Build manager binary.
+build: manifests generate fmt vet build-cli ## Build manager binary and the kubectl-lastseen CLI.
 	go build -o bin/manager cmd/main.go
+
+CLI_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+
+.PHONY: build-cli
+build-cli: ## Build the read-only kubectl-lastseen CLI into the local bin directory.
+	mkdir -p "$(LOCALBIN)"
+	go build -ldflags "-X main.version=$(CLI_VERSION)" -o "$(LOCALBIN)/kubectl-lastseen" ./cmd/kubectl-lastseen
+	ln -sf kubectl-lastseen "$(LOCALBIN)/lastseen"
 
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.
