@@ -1,0 +1,43 @@
+Lastseen scan (read-only, advisory)
+Namespace: payments
+Secret: db-credentials
+Result: ConsumersFound
+Scan complete: yes
+Consumers found: 2
+  1. CronJob nightly (schedule "*/5 * * * *"; inferred link; references: env)
+  2. Deployment api (inferred link; references: env)
+
+Key check: not requested (use --check-keys). The Secret itself was not read.
+
+Verdict: Blocked
+Confidence: Low (an ordinal tier, not a probability)
+Evaluated at: 2026-12-06T12:00:00Z
+Verdict hash: d3e069f68584911485e69a228d775e7b96da40bfb07f1679a09d0664beafac40
+
+What was found
+  1. LS-CONSUMER-UNROLLED: At least one workload that reads this credential has not picked up the new one.
+     Evidence: 2 workload(s) have not rolled to the new credential: CronJob payments/nightly, Deployment payments/api.
+  2. LS-CONSUMER-INFERRED-UNVERIFIED: At least one workload is linked to this credential by inference, not by direct observation.
+     Evidence: 2 workload(s) are linked by inference only: CronJob payments/nightly, Deployment payments/api.
+  3. LS-EVIDENCE-UNAVAILABLE: Evidence needed to judge this credential is missing, failed, or incomplete.
+     Evidence: Missing or incomplete evidence: No database provider evidence is configured, so only Kubernetes data is available.
+  4. LS-WINDOW-NOT-ELAPSED: The observation window that starts at the rollout has not finished.
+     Evidence: Observation window: the rollout time is not recorded, so the window has not started.
+
+What evidence is missing
+  None reported.
+
+What to do next
+  1. LS-CONSUMER-UNROLLED: Restart or redeploy the listed workloads so they load the new credential, record the rollout, then check again.
+  2. LS-CONSUMER-INFERRED-UNVERIFIED: Confirm each listed link by hand or add direct observation, then check again.
+  3. LS-EVIDENCE-UNAVAILABLE: Fix the problem named in the evidence (for example restore database access or the sampler permission), then check again.
+  4. LS-WINDOW-NOT-ELAPSED: Wait until the window ends, then check again. Do not shorten the window.
+
+Blind spots (limits of this check)
+  - Clients outside the cluster (laptops, scripts, other clusters) are seen only if they connect to the database while sampling is running.
+  - Sampling is periodic (every 15 seconds), so a connection shorter than the sampling interval can be missed.
+  - A workload that uses the credential less often than the observation window may not be seen.
+  - Consumers that read Secrets through the Kubernetes API at runtime, with no visible mount or reference, may not be discovered.
+  - Copies of the credential in other systems (CI, vaults, config files) are not visible to this operator.
+  - For irregular CronJob schedules (for example month-end), the period is measured from one pair of upcoming runs and may be shorter than the longest real gap.
+  - This result is advisory evidence. It does not prove that revoking the old credential will cause no outage.

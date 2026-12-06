@@ -1,0 +1,19 @@
+Lastseen scan (read-only, advisory)
+Namespace: payments
+Secret: db-credentials
+Result: NoKnownConsumers
+Scan complete: yes
+Consumers found: 0
+
+Key check: not requested (use --check-keys). The Secret itself was not read.
+
+No known consumers found. This is not a claim that revoking will cause no harm.
+
+Blind spots (limits of this check)
+  - Clients outside the cluster (laptops, scripts, other clusters) are seen only if they connect to the database while sampling is running.
+  - Sampling is periodic (every 15 seconds), so a connection shorter than the sampling interval can be missed.
+  - A workload that uses the credential less often than the observation window may not be seen.
+  - Consumers that read Secrets through the Kubernetes API at runtime, with no visible mount or reference, may not be discovered.
+  - Copies of the credential in other systems (CI, vaults, config files) are not visible to this operator.
+  - For irregular CronJob schedules (for example month-end), the period is measured from one pair of upcoming runs and may be shorter than the longest real gap.
+  - This result is advisory evidence. It does not prove that revoking the old credential will cause no outage.
