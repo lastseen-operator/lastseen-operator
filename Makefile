@@ -298,6 +298,35 @@ $(GOVULNCHECK): $(LOCALBIN)
 vuln: govulncheck ## Scan dependencies and code for known vulnerabilities.
 	"$(GOVULNCHECK)" ./...
 
+##@ Development and smoke tests
+
+DEV_CLUSTER ?= lastseen-dev
+# Optional: pin the Kind node image, for example KIND_NODE_IMAGE=kindest/node:<tag>. No default is pinned yet.
+KIND_NODE_IMAGE ?=
+DEV_BANNER = WARNING: make dev is for local development only -- in-cluster RBAC is NOT verified (use make kind-smoke to verify RBAC).
+
+.PHONY: dev
+dev: manifests generate ## Run the manager from your host against a local Kind cluster. Does NOT verify RBAC; use make kind-smoke.
+	@echo "$(DEV_BANNER)"
+	@command -v $(KIND) >/dev/null 2>&1 || { echo "Kind is not installed. Please install Kind manually."; exit 1; }
+	@if $(KIND) get clusters 2>/dev/null | grep -qx '$(DEV_CLUSTER)'; then \
+		echo "Kind cluster '$(DEV_CLUSTER)' already exists. Skipping creation."; \
+	else \
+		echo "Creating Kind cluster '$(DEV_CLUSTER)'..."; \
+		$(KIND) create cluster --name $(DEV_CLUSTER) $(if $(KIND_NODE_IMAGE),--image $(KIND_NODE_IMAGE)); \
+	fi
+	$(KUBECTL) config use-context kind-$(DEV_CLUSTER)
+	$(MAKE) install
+	$(KUBECTL) create namespace lastseen-system --dry-run=client -o yaml | $(KUBECTL) apply -f -
+	@echo "$(DEV_BANNER)"
+	@echo "Running out-of-cluster with your kubeconfig credentials, not the operator ServiceAccount."
+	POD_NAMESPACE=lastseen-system go run $(GOFLAGS) ./cmd/main.go --shadow-mode=true
+
+.PHONY: kind-smoke
+kind-smoke: ## In-cluster smoke test on a throwaway single-node Kind cluster; verifies RBAC and read-only behaviour.
+	@test -x scripts/kind-smoke.sh || { echo "scripts/kind-smoke.sh is missing or not executable."; exit 1; }
+	GOFLAGS="$(GOFLAGS)" ./scripts/kind-smoke.sh
+
 ##@ Demo
 
 .PHONY: demo demo-clean
