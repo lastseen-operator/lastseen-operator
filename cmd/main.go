@@ -25,6 +25,7 @@ import (
 	// to ensure that exec-entrypoint and run can make use of them.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
+	"github.com/go-logr/logr"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -37,6 +38,7 @@ import (
 
 	securityv1alpha1 "github.com/lastseen-operator/lastseen-operator/api/v1alpha1"
 	"github.com/lastseen-operator/lastseen-operator/internal/controller"
+	"github.com/lastseen-operator/lastseen-operator/internal/redact"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -62,6 +64,7 @@ func main() {
 	var probeAddr string
 	var secureMetrics bool
 	var enableHTTP2 bool
+	var shadowMode bool
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -82,13 +85,18 @@ func main() {
 	flag.StringVar(&metricsCertKey, "metrics-cert-key", "tls.key", "The name of the metrics server key file.")
 	flag.BoolVar(&enableHTTP2, "enable-http2", false,
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
+	flag.BoolVar(&shadowMode, "shadow-mode", true,
+		"Record verdicts as shadow-mode observations (ADR-010). The operator never changes workloads either way.")
 	opts := zap.Options{
 		Development: true,
 	}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 
-	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+	// Defence in depth (ADR-005): every log line passes through the redaction registry.
+	redactor := redact.NewRegistry()
+	baseLog := zap.New(zap.UseFlagOptions(&opts))
+	ctrl.SetLogger(logr.New(redact.NewLogSink(baseLog.GetSink(), redactor)))
 
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
 	// due to its vulnerabilities. More specifically, disabling http/2 will
@@ -183,8 +191,14 @@ func main() {
 	}
 
 	if err := (&controller.CredentialRotationReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
+		Client:     mgr.GetClient(),
+		Scheme:     mgr.GetScheme(),
+		APIReader:  mgr.GetAPIReader(),
+		RESTMapper: mgr.GetRESTMapper(),
+		Recorder:   mgr.GetEventRecorder("credentialrotation"),
+		Redactor:   redactor,
+		Shadow:     shadowMode,
+		// Providers is nil until a real adapter exists: every verdict then fails closed.
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "credentialrotation")
 		os.Exit(1)
