@@ -124,6 +124,7 @@ type CredentialRotationReconciler struct {
 // +kubebuilder:rbac:groups=security.lastseen-operator.github.io,resources=credentialrotations/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=security.lastseen-operator.github.io,resources=providerconfigs,verbs=get;list;watch
 // +kubebuilder:rbac:groups=core,resources=events,verbs=create;patch
+// +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 // Read-only discovery (Day 4). Uncached reads, so get and list only.
 // +kubebuilder:rbac:groups=apps,resources=deployments;replicasets;statefulsets;daemonsets,verbs=get;list
 // +kubebuilder:rbac:groups=batch,resources=cronjobs;jobs,verbs=get;list

@@ -22,6 +22,31 @@ You need Go (the version in go.mod), make, and Docker for end-to-end tests. A de
 
 Never edit generated files by hand (zz_generated.*, config/crd/bases, config/rbac/role.yaml). Change the Go markers and regenerate.
 
+## Run the operator
+
+There are two ways to run it. They answer different questions.
+
+### make dev: fast local loop (does not verify RBAC)
+
+    make dev
+
+This creates (or reuses) a Kind cluster named lastseen-dev, installs the CRDs, creates the lastseen-system namespace, and runs the manager on your own machine with POD_NAMESPACE=lastseen-system and --shadow-mode=true. It needs Docker, Kind and kubectl.
+
+Read this before trusting a green run: the manager runs **outside the cluster with your kubeconfig credentials**, which on a Kind cluster are cluster-admin. It does not use the operator's ServiceAccount, Role or ClusterRole. A missing or too-narrow RBAC rule will not show up here, and a rule that is too wide will not either. Use make dev to work on logic, not to check permissions.
+
+It switches your current kubectl context to kind-lastseen-dev. Stop it with Ctrl-C. Remove the cluster with:
+
+    kind delete cluster --name lastseen-dev
+
+### make kind-smoke: in-cluster check (verifies RBAC)
+
+    make kind-smoke
+
+This builds the manager image, deploys it into a throwaway single-node Kind cluster named lastseen-smoke with the real manifests and ServiceAccount, and checks the result from inside the cluster: the permissions the ServiceAccount actually has (kubectl auth can-i), that no workload or Secret was changed by the manager, and that no credential value appears in logs or status. Credentials used by the test are generated at run time and thrown away with the cluster. Nothing is hardcoded or committed.
+
+Run make kind-smoke before any change to RBAC markers, config/rbac or config/manager. The cluster is deleted when the script exits, also on failure.
+
+
 ## Rules that every change must respect
 
 1. Zero secrets: no secret value may appear in custom resources, status, logs, Events, errors, test output or documentation. Names and non-secret key identifiers only.
