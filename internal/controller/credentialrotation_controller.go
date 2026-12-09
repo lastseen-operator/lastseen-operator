@@ -18,19 +18,104 @@ package controller
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	securityv1alpha1 "github.com/lastseen-operator/lastseen-operator/api/v1alpha1"
+	"github.com/lastseen-operator/lastseen-operator/internal/discovery"
+	"github.com/lastseen-operator/lastseen-operator/internal/redact"
+	"github.com/lastseen-operator/lastseen-operator/internal/verdict"
 )
 
-// CredentialRotationReconciler reconciles a CredentialRotation object
+const (
+	condTypeExternallyManaged = "SecretExternallyManaged"
+	condTypeShadowMode        = "ShadowMode"
+	providerReadyCondition    = "Ready"
+
+	defaultRequeue    = time.Minute
+	failClosedRequeue = 30 * time.Second
+	minRequeue        = 15 * time.Second
+	defaultWindow     = 10 * time.Minute
+
+	maxStatusConsumers   = 50
+	maxStatusItems       = 50
+	maxStatusAssumptions = 20
+	maxTextLen           = 256
+	maxEventLen          = 512
+
+	kindBarePod = "Pod"
+)
+
+var errUnsupportedKind = errors.New("unsupported consumer kind")
+
+// defaultRedactor is an empty registry. The operator reads no Secret values in
+// this controller, so nothing is registered; Message still clips every text.
+var defaultRedactor = redact.NewRegistry()
+
+// SessionEvidence is what a provider sampler reports. It holds counts and flags
+// only, so no secret or provider text can ride along (ADR-005).
+type SessionEvidence struct {
+	PreflightOK          bool
+	CoverageComplete     bool
+	GapDetected          bool
+	UnsupportedMode      bool
+	ActiveOldSessions    int
+	UnattributedSessions int
+	AmbiguousSessions    int
+}
+
+// SampleRequest is one read-only sampling question. PodIPs lets the sampler
+// attribute database sessions to pods.
+type SampleRequest struct {
+	Namespace string
+	Identity  string
+	Window    time.Duration
+	Now       time.Time
+	PodIPs    discovery.PodIPIndex
+}
+
+// SessionSampler reads sessions at a provider. It must never change anything there.
+type SessionSampler interface {
+	Sample(ctx context.Context, req SampleRequest) (SessionEvidence, error)
+}
+
+// ProviderRegistry turns a ProviderConfig into a sampler. Tests inject a fake;
+// production injects the real adapters.
+type ProviderRegistry interface {
+	SamplerFor(ctx context.Context, cfg *securityv1alpha1.ProviderConfig) (SessionSampler, error)
+}
+
+// CredentialRotationReconciler reconciles a CredentialRotation object.
+// It is advisory only: it never changes workloads, Secrets or provider state.
 type CredentialRotationReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
+
+	// APIReader must read from the API server (mgr.GetAPIReader()).
+	APIReader  client.Reader
+	RESTMapper meta.RESTMapper
+	Providers  ProviderRegistry
+	Recorder   events.EventRecorder
+	Redactor   *redact.Registry
+
+	// Shadow marks every verdict as an observation (ADR-010).
+	Shadow bool
+	// Now is the clock. Nil means time.Now.
+	Now func() time.Time
 }
 
 // RBAC for the advisory-only controller (docs/adr/001): read its own resources,
@@ -39,22 +124,101 @@ type CredentialRotationReconciler struct {
 // +kubebuilder:rbac:groups=security.lastseen-operator.github.io,resources=credentialrotations/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=security.lastseen-operator.github.io,resources=providerconfigs,verbs=get;list;watch
 // +kubebuilder:rbac:groups=core,resources=events,verbs=create;patch
+// Read-only discovery (Day 4). Uncached reads, so get and list only.
+// +kubebuilder:rbac:groups=apps,resources=deployments;replicasets;statefulsets;daemonsets,verbs=get;list
+// +kubebuilder:rbac:groups=batch,resources=cronjobs;jobs,verbs=get;list
+// +kubebuilder:rbac:groups=core,resources=pods,verbs=get;list
+// +kubebuilder:rbac:groups=external-secrets.io,resources=externalsecrets,verbs=get;list
 
-// Reconcile is part of the main kubernetes reconciliation loop which aims to
-// move the current state of the cluster closer to the desired state.
-// TODO(user): Modify the Reconcile function to compare the state specified by
-// the CredentialRotation object against the actual cluster state, and then
-// perform operations to make the cluster state reflect the state specified by
-// the user.
-//
-// For more details, check Reconcile and its Result here:
-// - https://pkg.go.dev/sigs.k8s.io/controller-runtime@v0.25.0/pkg/reconcile
+// Reconcile gathers evidence, evaluates the verdict and records it in status.
+// Every failure to gather evidence fails closed (Blocked, LS-EVIDENCE-UNAVAILABLE).
 func (r *CredentialRotationReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	_ = logf.FromContext(ctx)
+	log := logf.FromContext(ctx)
 
-	// TODO(user): your logic here
+	var cr securityv1alpha1.CredentialRotation
+	if err := r.Get(ctx, req.NamespacedName, &cr); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	if !cr.DeletionTimestamp.IsZero() {
+		return ctrl.Result{}, nil
+	}
 
-	return ctrl.Result{}, nil
+	orig := cr.DeepCopy()
+	now := r.now()
+	nowT := metav1.NewTime(now)
+
+	if cr.Status.StartedAt == nil {
+		t := nowT
+		cr.Status.StartedAt = &t
+	}
+	// distributedAt is the user's assertion when given, else the first
+	// observation time. It is never derived from a Secret (ADR-002).
+	switch {
+	case cr.Spec.DistributedAt != nil:
+		t := *cr.Spec.DistributedAt
+		cr.Status.DistributedAt = &t
+	case cr.Status.DistributedAt == nil:
+		t := nowT
+		cr.Status.DistributedAt = &t
+	}
+	distributedAt := cr.Status.DistributedAt.Time
+
+	window, slack := observationWindow(cr.Spec.RevocationPolicy)
+
+	d := r.discover(ctx, &cr, distributedAt)
+
+	// The window starts once, when every discovered consumer holds the new credential.
+	if cr.Status.RolledAt == nil && d.allRolled() {
+		t := nowT
+		cr.Status.RolledAt = &t
+	}
+
+	p := r.gatherProvider(ctx, &cr, window, now, d.podIPs)
+
+	in := verdict.Input{
+		Now:                    now,
+		MinObservationWindow:   window,
+		ScheduleSlackPercent:   slack,
+		ProviderConfigured:     p.configured,
+		ProviderPreflightOK:    p.preflightOK,
+		ProviderErr:            p.err,
+		UnsupportedMode:        p.unsupported,
+		SampleCoverageComplete: p.coverageComplete,
+		SamplingGapDetected:    p.gap,
+		ActiveOldSessions:      p.active,
+		UnattributedSessions:   p.unattributed,
+		AmbiguousSessions:      p.ambiguous,
+		ScanErr:                d.scanErr,
+		ConsumersTruncated:     d.truncated,
+		ExternallyManaged:      d.producers > 0,
+		Consumers:              d.consumers,
+	}
+	if cr.Status.RolledAt != nil {
+		t := cr.Status.RolledAt.Time
+		in.RolledAt = &t
+	}
+	v := verdict.Evaluate(in)
+
+	shadow := r.Shadow
+	prev := orig.Status.GateVerdict
+
+	r.applyStatus(&cr, v, d, p, shadow)
+
+	if err := r.Status().Patch(ctx, &cr, client.MergeFrom(orig)); err != nil {
+		log.Info("status update failed", "errorClass", errorClass(err))
+		return ctrl.Result{}, err
+	}
+
+	r.emitVerdictEvent(&cr, prev, v, shadow)
+
+	log.Info("evaluated",
+		"decision", string(v.Decision),
+		"confidence", string(v.Confidence),
+		"reasons", len(v.Reasons),
+		"consumers", len(d.consumers),
+		"shadow", shadow,
+	)
+	return ctrl.Result{RequeueAfter: requeueFor(v, now)}, nil
 }
 
 // SetupWithManager sets up the controller with the Manager.
@@ -63,4 +227,480 @@ func (r *CredentialRotationReconciler) SetupWithManager(mgr ctrl.Manager) error 
 		For(&securityv1alpha1.CredentialRotation{}).
 		Named("credentialrotation").
 		Complete(r)
+}
+
+func (r *CredentialRotationReconciler) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
+}
+
+func (r *CredentialRotationReconciler) redactor() *redact.Registry {
+	if r.Redactor != nil {
+		return r.Redactor
+	}
+	return defaultRedactor
+}
+
+// observationWindow returns the window and slack for the verdict. An
+// unparsable window becomes zero, which the verdict treats as missing evidence.
+func observationWindow(p *securityv1alpha1.RevocationPolicy) (time.Duration, int) {
+	if p == nil || p.MinObservationWindow == "" {
+		return defaultWindow, 0
+	}
+	w, err := time.ParseDuration(p.MinObservationWindow)
+	if err != nil {
+		w = 0
+	}
+	return w, int(p.ScheduleSlackPercent)
+}
+
+// ---- discovery -------------------------------------------------------------
+
+type discoveryOutcome struct {
+	consumers []verdict.Consumer
+	status    []securityv1alpha1.DiscoveredConsumer
+
+	assumptions      []string
+	podIPs           discovery.PodIPIndex
+	producers        int
+	producersChecked bool
+	truncated        bool
+	scanErr          bool
+}
+
+// allRolled is false on any doubt. Zero consumers never starts the window.
+func (d discoveryOutcome) allRolled() bool {
+	if d.scanErr || d.truncated || len(d.consumers) == 0 {
+		return false
+	}
+	for _, c := range d.consumers {
+		if !c.Rolled {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *CredentialRotationReconciler) discover(
+	ctx context.Context, cr *securityv1alpha1.CredentialRotation, distributedAt time.Time,
+) discoveryOutcome {
+	var out discoveryOutcome
+	if r.APIReader == nil || r.RESTMapper == nil {
+		out.scanErr = true
+		return out
+	}
+	ns, secretName := cr.Namespace, cr.Spec.TargetSecretRef.Name
+
+	producers, err := discovery.FindExternalSecretProducers(ctx, r.APIReader, r.RESTMapper, ns, secretName)
+	if err != nil {
+		out.scanErr = true
+	} else {
+		out.producers = len(producers)
+		out.producersChecked = true
+	}
+
+	scanner := &discovery.Scanner{Reader: r.APIReader}
+	res, err := scanner.Scan(ctx, ns, secretName)
+	if err != nil {
+		out.scanErr = true
+		return out
+	}
+	attr, err := discovery.AttributePods(ctx, r.APIReader, ns, secretName)
+	if err != nil || attr == nil {
+		out.scanErr = true
+		return out
+	}
+	out.podIPs = attr.IPIndex
+	out.truncated = res.Truncated
+
+	add := func(c discovery.Consumer, st discovery.RolloutStatus) {
+		edge := c.Edge
+		if st.Edge != "" {
+			edge = st.Edge
+		}
+		if st.ConfidenceLowered {
+			// The verdict has no separate flag, so lowered confidence is
+			// expressed as an unverified (inferred) link.
+			edge = verdict.EdgeInferred
+		}
+		for _, a := range st.Assumptions {
+			if !slices.Contains(out.assumptions, a) {
+				out.assumptions = append(out.assumptions, a)
+			}
+		}
+		out.consumers = append(out.consumers, verdict.Consumer{
+			Kind: c.Kind, Namespace: ns, Name: c.Name,
+			Edge: edge, Rolled: st.Rolled, Schedule: c.Schedule,
+		})
+		if len(out.status) < maxStatusConsumers {
+			refs := make([]securityv1alpha1.ReferenceKind, 0, len(c.ReferenceKinds))
+			for _, k := range c.ReferenceKinds {
+				refs = append(refs, securityv1alpha1.ReferenceKind(k))
+			}
+			out.status = append(out.status, securityv1alpha1.DiscoveredConsumer{
+				Kind:                  securityv1alpha1.ConsumerKind(c.Kind),
+				Name:                  c.Name,
+				Schedule:              c.Schedule,
+				Edge:                  securityv1alpha1.ConsumerEdge(edge),
+				RolledToNewCredential: st.Rolled,
+				ReferenceKinds:        refs,
+			})
+		}
+	}
+
+	for _, c := range res.Consumers {
+		pods := podsOwnedBy(attr, c.Kind, c.Name)
+		st, err := r.rolloutFor(ctx, ns, c, pods, distributedAt)
+		switch {
+		case err == nil:
+			add(c, st)
+		case apierrors.IsNotFound(err):
+			// The workload was deleted after the scan, so it is no longer a consumer.
+		default:
+			out.scanErr = true
+			return out
+		}
+	}
+
+	// Bare Pods have no controller owner.
+	for _, a := range attr.Pods {
+		if a.Pod == nil || (a.Owner.Kind != "" && a.Owner.Kind != kindBarePod) {
+			continue
+		}
+		add(discovery.Consumer{
+			Kind: kindBarePod, Name: a.Identity.Name, Edge: a.Edge,
+		}, discovery.EvaluatePodRollout(a.Pod, a.Refs, distributedAt))
+	}
+	return out
+}
+
+func podsOwnedBy(attr *discovery.AttributionResult, kind, name string) []discovery.PodRollout {
+	var out []discovery.PodRollout
+	for _, a := range attr.Pods {
+		if a.Owner.Kind == kind && a.Owner.Name == name {
+			out = append(out, a.Rollout())
+		}
+	}
+	return out
+}
+
+func (r *CredentialRotationReconciler) rolloutFor(
+	ctx context.Context, ns string, c discovery.Consumer, pods []discovery.PodRollout, at time.Time,
+) (discovery.RolloutStatus, error) {
+	key := client.ObjectKey{Namespace: ns, Name: c.Name}
+	switch c.Kind {
+	case discovery.KindDeployment:
+		var o appsv1.Deployment
+		if err := r.APIReader.Get(ctx, key, &o); err != nil {
+			return discovery.RolloutStatus{}, err
+		}
+		return discovery.EvaluateDeploymentRollout(&o, pods, at), nil
+	case discovery.KindStatefulSet:
+		var o appsv1.StatefulSet
+		if err := r.APIReader.Get(ctx, key, &o); err != nil {
+			return discovery.RolloutStatus{}, err
+		}
+		return discovery.EvaluateStatefulSetRollout(&o, pods, at), nil
+	case discovery.KindDaemonSet:
+		var o appsv1.DaemonSet
+		if err := r.APIReader.Get(ctx, key, &o); err != nil {
+			return discovery.RolloutStatus{}, err
+		}
+		return discovery.EvaluateDaemonSetRollout(&o, pods, at), nil
+	case discovery.KindCronJob:
+		var o batchv1.CronJob
+		if err := r.APIReader.Get(ctx, key, &o); err != nil {
+			return discovery.RolloutStatus{}, err
+		}
+		return discovery.EvaluateCronJobRollout(&o, pods, at), nil
+	case discovery.KindJob:
+		return discovery.EvaluateJobRollout(pods, at), nil
+	default:
+		return discovery.RolloutStatus{}, errUnsupportedKind
+	}
+}
+
+// ---- provider --------------------------------------------------------------
+
+type providerOutcome struct {
+	configured       bool
+	preflightOK      bool
+	err              bool
+	unsupported      bool
+	coverageComplete bool
+	gap              bool
+	active           int
+	unattributed     int
+	ambiguous        int
+	note             string // fixed text only
+}
+
+func (r *CredentialRotationReconciler) gatherProvider(
+	ctx context.Context, cr *securityv1alpha1.CredentialRotation,
+	window time.Duration, now time.Time, podIPs discovery.PodIPIndex,
+) providerOutcome {
+	cfg, note := r.resolveProviderConfig(ctx, cr)
+	if cfg == nil {
+		return providerOutcome{note: note}
+	}
+	if r.Providers == nil {
+		return providerOutcome{note: "No provider registry is configured."}
+	}
+	return r.sampleProvider(ctx, cfg, cr, window, now, podIPs)
+}
+
+// resolveProviderConfig fails closed: any problem returns a nil config and fixed text.
+// ProviderConfig is cluster-scoped, so it is looked up by name only.
+func (r *CredentialRotationReconciler) resolveProviderConfig(
+	ctx context.Context, cr *securityv1alpha1.CredentialRotation,
+) (*securityv1alpha1.ProviderConfig, string) {
+	var cfg securityv1alpha1.ProviderConfig
+	if err := r.Get(ctx, client.ObjectKey{Name: cr.Spec.ProviderRef.Name}, &cfg); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, "The ProviderConfig was not found."
+		}
+		return nil, "The ProviderConfig could not be read."
+	}
+	// Confused-deputy guard: the reconciler enforces allowedNamespaces.
+	if !slices.Contains(cfg.Spec.AllowedNamespaces, cr.Namespace) {
+		return nil, "This namespace is not allowed to use the ProviderConfig."
+	}
+	if !meta.IsStatusConditionTrue(cfg.Status.Conditions, providerReadyCondition) {
+		return nil, "The ProviderConfig is not Ready."
+	}
+	return &cfg, ""
+}
+
+// sampleProvider never panics and never returns provider error text. On any
+// failure the outcome says only "provider error".
+func (r *CredentialRotationReconciler) sampleProvider(
+	ctx context.Context, cfg *securityv1alpha1.ProviderConfig, cr *securityv1alpha1.CredentialRotation,
+	window time.Duration, now time.Time, podIPs discovery.PodIPIndex,
+) (out providerOutcome) {
+	// preflightOK is true on error so the verdict does not name a specific
+	// cause (a missing privilege) that was never observed.
+	failed := providerOutcome{configured: true, preflightOK: true, err: true, note: "Provider sampling failed."}
+	out = failed
+	defer func() {
+		if rec := recover(); rec != nil {
+			out = failed
+		}
+	}()
+
+	sampler, err := r.Providers.SamplerFor(ctx, cfg)
+	if err != nil || sampler == nil {
+		return failed
+	}
+	ev, err := sampler.Sample(ctx, SampleRequest{
+		Namespace: cr.Namespace,
+		Identity:  cr.Spec.Target.Identity,
+		Window:    window,
+		Now:       now,
+		PodIPs:    podIPs,
+	})
+	if err != nil {
+		return failed
+	}
+	return providerOutcome{
+		configured:       true,
+		preflightOK:      ev.PreflightOK,
+		unsupported:      ev.UnsupportedMode,
+		coverageComplete: ev.CoverageComplete,
+		gap:              ev.GapDetected,
+		active:           ev.ActiveOldSessions,
+		unattributed:     ev.UnattributedSessions,
+		ambiguous:        ev.AmbiguousSessions,
+	}
+}
+
+// ---- status ----------------------------------------------------------------
+
+func (r *CredentialRotationReconciler) applyStatus(
+	cr *securityv1alpha1.CredentialRotation, v verdict.Verdict,
+	d discoveryOutcome, p providerOutcome, shadow bool,
+) {
+	red := r.redactor()
+	st := &cr.Status
+
+	st.ObservedGeneration = cr.Generation
+	st.Phase = clampPhase(phaseFor(st))
+	st.DiscoveredConsumers = d.status
+	st.ConsumerCount = int32(min(len(d.consumers), 1<<30)) //nolint:gosec // bounded by min
+	st.ConsumersTruncated = d.truncated || len(d.consumers) > maxStatusConsumers
+
+	gv := &securityv1alpha1.GateVerdict{
+		Decision:   securityv1alpha1.GateDecision(v.Decision),
+		Confidence: securityv1alpha1.GateConfidence(v.Confidence),
+	}
+	for _, rs := range v.Reasons {
+		gv.Reasons = append(gv.Reasons, securityv1alpha1.GateReason{
+			Code:    statusReasonCode(rs.Code),
+			Message: red.Message(string(rs.Code)+": "+rs.Evidence, maxTextLen),
+		})
+	}
+	for i, a := range d.assumptions {
+		if i >= maxStatusAssumptions {
+			break
+		}
+		gv.Assumptions = append(gv.Assumptions, securityv1alpha1.GateReason{
+			Code:    fmt.Sprintf("RolloutAssumption%d", i+1),
+			Message: red.Message(a, maxTextLen),
+		})
+	}
+	if !v.EvaluatedAt.IsZero() {
+		t := metav1.NewTime(v.EvaluatedAt)
+		gv.EvaluatedAt = &t
+	}
+	st.GateVerdict = gv
+
+	var items []securityv1alpha1.EvidenceText
+	for _, rs := range v.Reasons {
+		items = append(items, securityv1alpha1.EvidenceText(red.Message(rs.Evidence, maxTextLen)))
+	}
+	for _, m := range v.MissingEvidence {
+		items = append(items, securityv1alpha1.EvidenceText("Missing evidence: "+string(m)))
+	}
+	if p.note != "" {
+		items = append(items, securityv1alpha1.EvidenceText(red.Message(p.note, maxTextLen)))
+	}
+	if len(items) > maxStatusItems {
+		items = items[:maxStatusItems]
+	}
+	st.EvidenceSummary = &securityv1alpha1.EvidenceSummary{Items: items}
+
+	switch {
+	case !d.producersChecked:
+		setCondition(cr, condTypeExternallyManaged, metav1.ConditionUnknown, "CheckFailed",
+			"Could not tell whether an ExternalSecret writes this Secret.")
+	case d.producers > 0:
+		setCondition(cr, condTypeExternallyManaged, metav1.ConditionTrue, "ExternalSecretFound",
+			fmt.Sprintf("%d ExternalSecret(s) write this Secret.", d.producers))
+	default:
+		setCondition(cr, condTypeExternallyManaged, metav1.ConditionFalse, "NoExternalSecretFound",
+			"No ExternalSecret writes this Secret.")
+	}
+
+	if shadow {
+		setCondition(cr, condTypeShadowMode, metav1.ConditionTrue, "ShadowModeEnabled",
+			"Verdicts are recorded as observations only. Nothing is changed.")
+	} else {
+		setCondition(cr, condTypeShadowMode, metav1.ConditionFalse, "ShadowModeDisabled",
+			"Verdicts are advisory. Nothing is changed.")
+	}
+}
+
+func setCondition(cr *securityv1alpha1.CredentialRotation, t string, s metav1.ConditionStatus, reason, msg string) {
+	meta.SetStatusCondition(&cr.Status.Conditions, metav1.Condition{
+		Type: t, Status: s, Reason: reason, Message: msg, ObservedGeneration: cr.Generation,
+	})
+}
+
+func phaseFor(st *securityv1alpha1.CredentialRotationStatus) securityv1alpha1.RotationPhase {
+	switch {
+	case st.RolledAt != nil:
+		return securityv1alpha1.PhaseObserving
+	case st.DistributedAt != nil:
+		return securityv1alpha1.PhaseDistributed
+	default:
+		return securityv1alpha1.PhaseStaged
+	}
+}
+
+// clampPhase keeps Revocable and Revoked unreachable (C4/C6, ADR-001).
+func clampPhase(p securityv1alpha1.RotationPhase) securityv1alpha1.RotationPhase {
+	if p == securityv1alpha1.PhaseRevocable || p == securityv1alpha1.PhaseRevoked {
+		return securityv1alpha1.PhaseObserving
+	}
+	return p
+}
+
+// statusReasonCode turns LS-EVIDENCE-UNAVAILABLE into EvidenceUnavailable,
+// because status.gateVerdict.reasons[].code must match ^[A-Z][A-Za-z0-9]+$.
+func statusReasonCode(c verdict.Code) string {
+	var b strings.Builder
+	for _, part := range strings.Split(strings.TrimPrefix(string(c), "LS-"), "-") {
+		if part == "" {
+			continue
+		}
+		b.WriteString(part[:1])
+		b.WriteString(strings.ToLower(part[1:]))
+	}
+	if b.Len() < 2 {
+		return "Unknown"
+	}
+	return b.String()
+}
+
+// ---- events and requeue ----------------------------------------------------
+
+// emitVerdictEvent writes one redacted Event when the decision or reason set changes.
+func (r *CredentialRotationReconciler) emitVerdictEvent(
+	cr *securityv1alpha1.CredentialRotation, prev *securityv1alpha1.GateVerdict, v verdict.Verdict, shadow bool,
+) {
+	if r.Recorder == nil {
+		return
+	}
+	codes := make([]string, 0, len(v.Reasons))
+	evidenceUnavailable := false
+	for _, rs := range v.Reasons {
+		codes = append(codes, statusReasonCode(rs.Code))
+		if rs.Code == verdict.CodeEvidenceUnavailable {
+			evidenceUnavailable = true
+		}
+	}
+	if prev != nil && string(prev.Decision) == string(v.Decision) && slices.Equal(prevCodes(prev), codes) {
+		return
+	}
+
+	eventType, reason, prefix := "Normal", "AdvisoryVerdict", ""
+	if evidenceUnavailable {
+		eventType = "Warning"
+	}
+	if shadow {
+		reason, prefix = "ShadowVerdict", "Shadow-mode observation (nothing is changed): "
+	}
+	msg := fmt.Sprintf("%sDecision=%s Confidence=%s Reasons=[%s]",
+		prefix, v.Decision, v.Confidence, strings.Join(codes, ","))
+	r.Recorder.Eventf(cr, nil, eventType, reason, "Reconcile", "%s", r.redactor().Message(msg, maxEventLen))
+}
+
+func prevCodes(gv *securityv1alpha1.GateVerdict) []string {
+	out := make([]string, 0, len(gv.Reasons))
+	for _, rs := range gv.Reasons {
+		out = append(out, rs.Code)
+	}
+	return out
+}
+
+// requeueFor is deterministic: slower polling by default, faster when evidence
+// is missing, and never later than the end of the observation window.
+func requeueFor(v verdict.Verdict, now time.Time) time.Duration {
+	d := defaultRequeue
+	for _, rs := range v.Reasons {
+		if rs.Code == verdict.CodeEvidenceUnavailable {
+			d = failClosedRequeue
+		}
+	}
+	if v.EligibleAt != nil && v.EligibleAt.After(now) {
+		if until := v.EligibleAt.Sub(now); until < d {
+			d = until
+		}
+	}
+	return max(d, minRequeue)
+}
+
+// errorClass is a fixed label, never error text.
+func errorClass(err error) string {
+	switch {
+	case apierrors.IsForbidden(err):
+		return "forbidden"
+	case apierrors.IsConflict(err):
+		return "conflict"
+	case apierrors.IsNotFound(err):
+		return "notfound"
+	default:
+		return "other"
+	}
 }
