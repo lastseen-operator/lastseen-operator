@@ -190,6 +190,17 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Audit Secrets live in the operator's own namespace (docs/adr/003).
+	operatorNamespace := os.Getenv("POD_NAMESPACE")
+	if operatorNamespace == "" {
+		operatorNamespace = controller.DefaultOperatorNamespace
+	}
+	// The registry reads Secrets with the uncached API reader (ADR-005).
+	liveRegistry := &controller.LiveProviderRegistry{
+		Reader:            mgr.GetAPIReader(),
+		OperatorNamespace: operatorNamespace,
+	}
+
 	if err := (&controller.CredentialRotationReconciler{
 		Client:     mgr.GetClient(),
 		Scheme:     mgr.GetScheme(),
@@ -198,9 +209,20 @@ func main() {
 		Recorder:   mgr.GetEventRecorder("credentialrotation"),
 		Redactor:   redactor,
 		Shadow:     shadowMode,
-		// Providers is nil until a real adapter exists: every verdict then fails closed.
+		Providers:  liveRegistry,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "credentialrotation")
+		os.Exit(1)
+	}
+	if err := (&controller.ProviderConfigReconciler{
+		Client:            mgr.GetClient(),
+		Scheme:            mgr.GetScheme(),
+		APIReader:         mgr.GetAPIReader(),
+		Recorder:          mgr.GetEventRecorder("providerconfig"),
+		Redactor:          redactor,
+		OperatorNamespace: operatorNamespace,
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "providerconfig")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder
