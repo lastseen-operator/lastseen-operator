@@ -113,9 +113,14 @@ func (a *Adapter) Close() {
 
 // buildPoolConfig builds the pool from structured fields only. The connection
 // text holds no credential; the user and password are set on the config after parsing.
+// An empty SSLMode defaults to "verify-full".
 func buildPoolConfig(cfg securityv1alpha1.PostgresqlConfig, username, password []byte) (*pgxpool.Config, error) {
 	invalid := provider.NewError(provider.ErrInvalidRequest, Name, "connect", nil)
-	switch cfg.SSLMode {
+	sslMode := cfg.SSLMode
+	if sslMode == "" {
+		sslMode = "verify-full"
+	}
+	switch sslMode {
 	case "require", "verify-ca", "verify-full":
 	default:
 		return nil, invalid
@@ -129,7 +134,7 @@ func buildPoolConfig(cfg securityv1alpha1.PostgresqlConfig, username, password [
 	dsn := "host=" + dsnQuote(cfg.Host) +
 		" port=" + strconv.Itoa(int(cfg.Port)) +
 		" dbname=" + dsnQuote(cfg.Database) +
-		" sslmode=" + dsnQuote(cfg.SSLMode)
+		" sslmode=" + dsnQuote(sslMode)
 	pc, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, invalid
@@ -183,7 +188,7 @@ func (a *Adapter) Observe(ctx context.Context, req provider.ObservationRequest) 
 		return provider.Evidence{}, a.wrap(provider.ErrRetentionExceeded, "observe", nil, 0)
 	}
 
-	snap, err := a.collect(ctx, "observe", req.Credential.Identifier, req.Window, req.Now, nil, true)
+	snap, err := a.collect(ctx, "observe", req.Credential.Identifier, req.Window, req.Now, nil, nil, true)
 	if err != nil {
 		return provider.Evidence{}, err
 	}
@@ -228,7 +233,19 @@ func (a *Adapter) Observe(ctx context.Context, req provider.ObservationRequest) 
 func (a *Adapter) SampleSessions(
 	ctx context.Context, identity string, window time.Duration, now time.Time, podIPs discovery.PodIPIndex,
 ) (SessionStats, error) {
-	snap, err := a.collect(ctx, "sample", identity, window, now, podIPs, false)
+	return a.SampleSessionsWithAmbiguous(ctx, identity, window, now, podIPs, nil)
+}
+
+// SampleSessionsWithAmbiguous counts live sessions for identity and attributes
+// them to pods by client address. Sessions over a Unix domain socket (empty
+// client_addr) or from an IP in ambiguousIPs (HostNetwork or collided IP)
+// increment AmbiguousSessions; other non-empty IPs absent from podIPs increment
+// UnattributedSessions. Addresses are used in memory only.
+func (a *Adapter) SampleSessionsWithAmbiguous(
+	ctx context.Context, identity string, window time.Duration, now time.Time,
+	podIPs discovery.PodIPIndex, ambiguousIPs map[string]struct{},
+) (SessionStats, error) {
+	snap, err := a.collect(ctx, "sample", identity, window, now, podIPs, ambiguousIPs, false)
 	if err != nil {
 		return SessionStats{}, err
 	}
@@ -243,9 +260,17 @@ type snapshot struct {
 	unknownRole bool
 }
 
+type attributionKind int
+
+const (
+	attrAttributed attributionKind = iota
+	attrUnattributed
+	attrAmbiguous
+)
+
 func (a *Adapter) collect(
 	ctx context.Context, op, identity string, window time.Duration, now time.Time,
-	podIPs discovery.PodIPIndex, checkRole bool,
+	podIPs discovery.PodIPIndex, ambiguousIPs map[string]struct{}, checkRole bool,
 ) (snapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return snapshot{}, a.wrap(provider.ErrTransient, op, err, 0)
@@ -322,14 +347,17 @@ func (a *Adapter) collect(
 			snap.lastUsed = &c
 		}
 
-		if !isAttributed(addr, podIPs) {
+		switch classifyAttribution(addr, podIPs, ambiguousIPs) {
+		case attrAmbiguous:
+			snap.stats.AmbiguousSessions++
+		case attrUnattributed:
 			snap.stats.UnattributedSessions++
+		case attrAttributed:
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return snapshot{}, a.fail(ctx, op, err)
 	}
-	// The index maps one address to one pod, so ambiguity cannot be seen here.
 	snap.stats.CoverageComplete = !snap.stats.GapDetected
 	return snap, nil
 }
@@ -348,20 +376,35 @@ func latestWithin(now time.Time, window time.Duration, ts ...*time.Time) *time.T
 	return best
 }
 
-// isAttributed reports whether addr belongs to a known pod. An empty address
-// (local socket) and an unknown address are both unattributed.
-func isAttributed(addr string, idx discovery.PodIPIndex) bool {
-	if addr == "" || len(idx) == 0 {
-		return false
+// classifyAttribution classifies a session's client address in memory only.
+// Empty addresses (Unix domain sockets) and addresses in ambiguousIPs
+// (HostNetwork / collided IPs) are ambiguous; non-empty addresses absent from
+// podIPs are unattributed; addresses matching podIPs are attributed.
+func classifyAttribution(addr string, idx discovery.PodIPIndex, ambiguousIPs map[string]struct{}) attributionKind {
+	if addr == "" {
+		return attrAmbiguous
 	}
-	if _, ok := idx[addr]; ok {
-		return true
-	}
+	normalized := addr
 	if ip, err := netip.ParseAddr(addr); err == nil {
-		_, ok := idx[ip.Unmap().String()]
-		return ok
+		normalized = ip.Unmap().String()
 	}
-	return false
+	if len(ambiguousIPs) > 0 {
+		if _, ok := ambiguousIPs[addr]; ok {
+			return attrAmbiguous
+		}
+		if _, ok := ambiguousIPs[normalized]; ok {
+			return attrAmbiguous
+		}
+	}
+	if len(idx) > 0 {
+		if _, ok := idx[addr]; ok {
+			return attrAttributed
+		}
+		if _, ok := idx[normalized]; ok {
+			return attrAttributed
+		}
+	}
+	return attrUnattributed
 }
 
 // ---- errors -----------------------------------------------------------------

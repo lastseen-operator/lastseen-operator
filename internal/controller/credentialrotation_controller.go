@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,6 +47,8 @@ const (
 	condTypeShadowMode        = "ShadowMode"
 	providerReadyCondition    = "Ready"
 
+	sampleInterval    = 15 * time.Second
+	maxSampleGap      = 2 * sampleInterval
 	defaultRequeue    = time.Minute
 	failClosedRequeue = 30 * time.Second
 	minRequeue        = 15 * time.Second
@@ -58,6 +61,11 @@ const (
 	maxEventLen          = 512
 
 	kindBarePod = "Pod"
+
+	// Fixed-template prefixes for SIGKILL-durable state in .status.evidenceSummary.
+	// Only counts and RFC3339 timestamps are stored; never IPs, SQL, or secrets (R4).
+	sightingPrefix = "Old credential sighting: "
+	gapPrefix      = "Sampling gap detected: "
 )
 
 var errUnsupportedKind = errors.New("unsupported consumer kind")
@@ -176,6 +184,9 @@ func (r *CredentialRotationReconciler) Reconcile(ctx context.Context, req ctrl.R
 
 	p := r.gatherProvider(ctx, &cr, window, now, d.podIPs)
 
+	// Reconstruct SIGKILL-durable continuity strictly from persisted .status timestamps.
+	dur := mergeDurableState(orig.Status, cr.Status.RolledAt, p, window, now)
+
 	in := verdict.Input{
 		Now:                    now,
 		MinObservationWindow:   window,
@@ -185,10 +196,10 @@ func (r *CredentialRotationReconciler) Reconcile(ctx context.Context, req ctrl.R
 		ProviderErr:            p.err,
 		UnsupportedMode:        p.unsupported,
 		SampleCoverageComplete: p.coverageComplete,
-		SamplingGapDetected:    p.gap,
-		ActiveOldSessions:      p.active,
-		UnattributedSessions:   p.unattributed,
-		AmbiguousSessions:      p.ambiguous,
+		SamplingGapDetected:    dur.gapDetected,
+		ActiveOldSessions:      dur.active,
+		UnattributedSessions:   dur.unattributed,
+		AmbiguousSessions:      dur.ambiguous,
 		ScanErr:                d.scanErr,
 		ConsumersTruncated:     d.truncated,
 		ExternallyManaged:      d.producers > 0,
@@ -203,7 +214,7 @@ func (r *CredentialRotationReconciler) Reconcile(ctx context.Context, req ctrl.R
 	shadow := r.Shadow
 	prev := orig.Status.GateVerdict
 
-	r.applyStatus(&cr, v, d, p, shadow)
+	r.applyStatus(&cr, v, d, p, dur, shadow)
 
 	if err := r.Status().Patch(ctx, &cr, client.MergeFrom(orig)); err != nil {
 		log.Info("status update failed", "errorClass", errorClass(err))
@@ -219,7 +230,7 @@ func (r *CredentialRotationReconciler) Reconcile(ctx context.Context, req ctrl.R
 		"consumers", len(d.consumers),
 		"shadow", shadow,
 	)
-	return ctrl.Result{RequeueAfter: requeueFor(v, now)}, nil
+	return ctrl.Result{RequeueAfter: requeueForPhase(cr.Status.Phase, v, now)}, nil
 }
 
 // SetupWithManager sets up the controller with the Manager.
@@ -255,6 +266,203 @@ func observationWindow(p *securityv1alpha1.RevocationPolicy) (time.Duration, int
 		w = 0
 	}
 	return w, int(p.ScheduleSlackPercent)
+}
+
+// ---- SIGKILL-durable observation state -------------------------------------
+
+type durableSighting struct {
+	lastSeenAt   time.Time
+	active       int
+	unattributed int
+	ambiguous    int
+}
+
+type durableState struct {
+	gapDetected  bool
+	gapAt        *time.Time
+	sighting     *durableSighting
+	active       int
+	unattributed int
+	ambiguous    int
+}
+
+// mergeDurableState derives sampling-gap continuity and prior sighting carry-forward
+// strictly from persisted .status timestamps (zero in-memory state across restarts).
+func mergeDurableState(
+	prev securityv1alpha1.CredentialRotationStatus,
+	rolledAt *metav1.Time,
+	p providerOutcome,
+	window time.Duration,
+	now time.Time,
+) durableState {
+	out := durableState{
+		gapDetected:  p.gap,
+		active:       p.active,
+		unattributed: p.unattributed,
+		ambiguous:    p.ambiguous,
+	}
+
+	// Detect a controller pause/SIGKILL mid-observation window via GateVerdict.EvaluatedAt.
+	if prev.Phase == securityv1alpha1.PhaseObserving &&
+		prev.GateVerdict != nil && prev.GateVerdict.EvaluatedAt != nil &&
+		now.Sub(prev.GateVerdict.EvaluatedAt.Time) > maxSampleGap {
+		out.gapDetected = true
+	}
+	if out.gapDetected {
+		t := now.UTC()
+		out.gapAt = &t
+	}
+
+	priorSighting, priorGap := readDurableFromSummary(prev.EvidenceSummary, rolledAt, window, now)
+	if out.gapAt == nil && priorGap != nil {
+		out.gapDetected = true
+		out.gapAt = priorGap
+	}
+
+	if p.active > 0 || p.unattributed > 0 || p.ambiguous > 0 {
+		s := durableSighting{
+			lastSeenAt:   now.UTC(),
+			active:       max(p.active, 0),
+			unattributed: max(p.unattributed, 0),
+			ambiguous:    max(p.ambiguous, 0),
+		}
+		if priorSighting != nil {
+			s.active = max(s.active, priorSighting.active)
+			s.unattributed = max(s.unattributed, priorSighting.unattributed)
+			s.ambiguous = max(s.ambiguous, priorSighting.ambiguous)
+		}
+		out.sighting = &s
+	} else if priorSighting != nil {
+		out.sighting = priorSighting
+	}
+
+	if out.sighting != nil {
+		if out.active >= 0 {
+			out.active = max(out.active, out.sighting.active)
+		}
+		if out.unattributed >= 0 {
+			out.unattributed = max(out.unattributed, out.sighting.unattributed)
+		}
+		if out.ambiguous >= 0 {
+			out.ambiguous = max(out.ambiguous, out.sighting.ambiguous)
+		}
+	}
+	return out
+}
+
+func readDurableFromSummary(
+	summary *securityv1alpha1.EvidenceSummary,
+	rolledAt *metav1.Time,
+	window time.Duration,
+	now time.Time,
+) (*durableSighting, *time.Time) {
+	if summary == nil {
+		return nil, nil
+	}
+	var bestSighting *durableSighting
+	var bestGap *time.Time
+	for _, raw := range summary.Items {
+		line := string(raw)
+		if s, ok := parseDurableSighting(line); ok && isWithinObservationWindow(s.lastSeenAt, rolledAt, window, now) {
+			if bestSighting == nil || s.lastSeenAt.After(bestSighting.lastSeenAt) {
+				c := s
+				bestSighting = &c
+			}
+			continue
+		}
+		if g, ok := parseDurableGap(line); ok && isWithinObservationWindow(g, rolledAt, window, now) {
+			if bestGap == nil || g.After(*bestGap) {
+				c := g
+				bestGap = &c
+			}
+		}
+	}
+	return bestSighting, bestGap
+}
+
+func isWithinObservationWindow(ts time.Time, rolledAt *metav1.Time, window time.Duration, now time.Time) bool {
+	if ts.IsZero() || ts.After(now) {
+		return false
+	}
+	if rolledAt != nil && ts.Before(rolledAt.Time.UTC().Truncate(time.Second)) {
+		return false
+	}
+	if window > 0 && now.Sub(ts) >= window {
+		return false
+	}
+	return true
+}
+
+func formatDurableSighting(s durableSighting) string {
+	return fmt.Sprintf("%slastSeenAt=%s active=%d unattributed=%d ambiguous=%d",
+		sightingPrefix, s.lastSeenAt.UTC().Format(time.RFC3339), s.active, s.unattributed, s.ambiguous)
+}
+
+func parseDurableSighting(line string) (durableSighting, bool) {
+	if !strings.HasPrefix(line, sightingPrefix) {
+		return durableSighting{}, false
+	}
+	var s durableSighting
+	var hasTime bool
+	for _, field := range strings.Fields(strings.TrimPrefix(line, sightingPrefix)) {
+		k, v, ok := strings.Cut(field, "=")
+		if !ok {
+			continue
+		}
+		switch k {
+		case "lastSeenAt":
+			t, err := time.Parse(time.RFC3339, v)
+			if err != nil {
+				return durableSighting{}, false
+			}
+			s.lastSeenAt = t.UTC()
+			hasTime = true
+		case "active":
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 {
+				return durableSighting{}, false
+			}
+			s.active = n
+		case "unattributed":
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 {
+				return durableSighting{}, false
+			}
+			s.unattributed = n
+		case "ambiguous":
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 {
+				return durableSighting{}, false
+			}
+			s.ambiguous = n
+		}
+	}
+	if !hasTime || (s.active == 0 && s.unattributed == 0 && s.ambiguous == 0) {
+		return durableSighting{}, false
+	}
+	return s, true
+}
+
+func formatDurableGap(at time.Time) string {
+	return fmt.Sprintf("%sat=%s", gapPrefix, at.UTC().Format(time.RFC3339))
+}
+
+func parseDurableGap(line string) (time.Time, bool) {
+	if !strings.HasPrefix(line, gapPrefix) {
+		return time.Time{}, false
+	}
+	for _, field := range strings.Fields(strings.TrimPrefix(line, gapPrefix)) {
+		k, v, ok := strings.Cut(field, "=")
+		if !ok || k != "at" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			return time.Time{}, false
+		}
+		return t.UTC(), true
+	}
+	return time.Time{}, false
 }
 
 // ---- discovery -------------------------------------------------------------
@@ -520,7 +728,7 @@ func (r *CredentialRotationReconciler) sampleProvider(
 
 func (r *CredentialRotationReconciler) applyStatus(
 	cr *securityv1alpha1.CredentialRotation, v verdict.Verdict,
-	d discoveryOutcome, p providerOutcome, shadow bool,
+	d discoveryOutcome, p providerOutcome, dur durableState, shadow bool,
 ) {
 	red := r.redactor()
 	st := &cr.Status
@@ -557,6 +765,12 @@ func (r *CredentialRotationReconciler) applyStatus(
 	st.GateVerdict = gv
 
 	var items []securityv1alpha1.EvidenceText
+	if dur.sighting != nil {
+		items = append(items, securityv1alpha1.EvidenceText(red.Message(formatDurableSighting(*dur.sighting), maxTextLen)))
+	}
+	if dur.gapAt != nil {
+		items = append(items, securityv1alpha1.EvidenceText(red.Message(formatDurableGap(*dur.gapAt), maxTextLen)))
+	}
 	for _, rs := range v.Reasons {
 		items = append(items, securityv1alpha1.EvidenceText(red.Message(rs.Evidence, maxTextLen)))
 	}
@@ -673,6 +887,13 @@ func prevCodes(gv *securityv1alpha1.GateVerdict) []string {
 		out = append(out, rs.Code)
 	}
 	return out
+}
+
+func requeueForPhase(phase securityv1alpha1.RotationPhase, v verdict.Verdict, now time.Time) time.Duration {
+	if phase == securityv1alpha1.PhaseObserving {
+		return sampleInterval
+	}
+	return requeueFor(v, now)
 }
 
 // requeueFor is deterministic: slower polling by default, faster when evidence

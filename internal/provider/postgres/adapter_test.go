@@ -32,6 +32,7 @@ const (
 	testIdentity = "app_user"
 	podIP        = "10.1.2.3"
 	externalIP   = "203.0.113.9"
+	hostNetIP    = "192.168.10.50"
 )
 
 var testNow = time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
@@ -271,12 +272,12 @@ func TestSampleSessionsExternalIPIsUnattributed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ActiveOldSessions != 1 || got.UnattributedSessions != 1 {
-		t.Fatalf("got %+v", got)
+	if got.ActiveOldSessions != 1 || got.UnattributedSessions != 1 || got.AmbiguousSessions != 0 {
+		t.Fatalf("got %+v, want ActiveOldSessions=1 UnattributedSessions=1 AmbiguousSessions=0", got)
 	}
 }
 
-func TestSampleSessionsLocalSocketIsUnattributed(t *testing.T) {
+func TestSampleSessionsLocalSocketIsAmbiguous(t *testing.T) {
 	db := healthyDB()
 	db.rows = []fakeRow{activeRow("")}
 	idx := discovery.PodIPIndex{podIP: {Name: "api-1"}}
@@ -284,8 +285,25 @@ func TestSampleSessionsLocalSocketIsUnattributed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ActiveOldSessions != 1 || got.UnattributedSessions != 1 {
-		t.Fatalf("got %+v", got)
+	if got.ActiveOldSessions != 1 || got.AmbiguousSessions != 1 || got.UnattributedSessions != 0 {
+		t.Fatalf("got %+v, want ActiveOldSessions=1 AmbiguousSessions=1 UnattributedSessions=0", got)
+	}
+}
+
+func TestSampleSessionsHostNetworkOrCollidedIPIsAmbiguous(t *testing.T) {
+	db := healthyDB()
+	db.rows = []fakeRow{activeRow(hostNetIP)}
+	// Even if present in PodIPIndex, a HostNetwork / collided IP must fail closed as ambiguous.
+	idx := discovery.PodIPIndex{hostNetIP: {Namespace: "payments", Name: "hostnet-1"}}
+	ambiguous := map[string]struct{}{hostNetIP: {}}
+	got, err := newTestAdapter(t, db).SampleSessionsWithAmbiguous(
+		context.Background(), testIdentity, time.Hour, testNow, idx, ambiguous,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ActiveOldSessions != 1 || got.AmbiguousSessions != 1 || got.UnattributedSessions != 0 {
+		t.Fatalf("got %+v, want ActiveOldSessions=1 AmbiguousSessions=1 UnattributedSessions=0", got)
 	}
 }
 
@@ -408,8 +426,20 @@ func TestBuildPoolConfigIsReadOnlyAndStructural(t *testing.T) {
 	if cc.Host != "db.internal" || cc.Port != 5432 || cc.Database != "app" || cc.User != "svc_audit" || cc.Password != testPassword {
 		t.Fatal("connection fields were not set structurally")
 	}
-	if cc.TLSConfig == nil {
-		t.Fatal("verify-full must configure TLS")
+	if cc.TLSConfig == nil || cc.TLSConfig.InsecureSkipVerify || cc.TLSConfig.ServerName != "db.internal" {
+		t.Fatalf("verify-full must enforce hostname verification, got TLSConfig=%+v", cc.TLSConfig)
+	}
+}
+
+func TestBuildPoolConfigDefaultsSSLModeToVerifyFull(t *testing.T) {
+	cfg := securityv1alpha1.PostgresqlConfig{Host: "db.internal", Port: 5432, Database: "app", SSLMode: ""}
+	pc, err := buildPoolConfig(cfg, []byte("svc_audit"), []byte(testPassword))
+	if err != nil {
+		t.Fatalf("empty SSLMode should default to verify-full, got err: %v", err)
+	}
+	cc := pc.ConnConfig
+	if cc.TLSConfig == nil || cc.TLSConfig.InsecureSkipVerify || cc.TLSConfig.ServerName != "db.internal" {
+		t.Fatalf("empty SSLMode must default to verify-full TLS config, got %+v", cc.TLSConfig)
 	}
 }
 
@@ -417,8 +447,8 @@ func TestBuildPoolConfigRejectsWeakOrMissingSettings(t *testing.T) {
 	base := securityv1alpha1.PostgresqlConfig{Host: "db", Port: 5432, Database: "app", SSLMode: "require"}
 	for name, mutate := range map[string]func(*securityv1alpha1.PostgresqlConfig){
 		"disable": func(c *securityv1alpha1.PostgresqlConfig) { c.SSLMode = "disable" },
+		"allow":   func(c *securityv1alpha1.PostgresqlConfig) { c.SSLMode = "allow" },
 		"prefer":  func(c *securityv1alpha1.PostgresqlConfig) { c.SSLMode = "prefer" },
-		"empty":   func(c *securityv1alpha1.PostgresqlConfig) { c.SSLMode = "" },
 		"host":    func(c *securityv1alpha1.PostgresqlConfig) { c.Host = "" },
 		"port":    func(c *securityv1alpha1.PostgresqlConfig) { c.Port = 0 },
 	} {
