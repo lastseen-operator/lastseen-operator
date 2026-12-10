@@ -467,8 +467,10 @@ var _ = Describe("CredentialRotation reconcile pipeline (Day 5A)", func() {
 			Expect(day5aReasonCodes(first)).To(ContainElement("WindowNotElapsed"))
 			Expect(day5aReasonCodes(first)).NotTo(ContainElement("ConsumerUnrolled"))
 
-			clock.Advance(15 * time.Minute) // past the 10m window
-			day5aReconcile(r, cr)
+			for step := 0; step < 60; step++ { // 15m in 15s sample ticks (no sampling gap)
+				clock.Advance(15 * time.Second)
+				day5aReconcile(r, cr)
+			}
 
 			second := day5aFetch(cr)
 			Expect(second.Status.GateVerdict.Decision).To(Equal(day5aSafe))

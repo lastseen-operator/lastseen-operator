@@ -343,3 +343,53 @@ demo-clean: ## Delete the kind cluster 'lastseen-demo' if kind is installed.
 .PHONY: vuln-local
 vuln-local: govulncheck ## Scan only cmd and internal (lighter on a small VM). CI keeps the full vuln target.
 	"$(GOVULNCHECK)" ./cmd/... ./internal/...
+
+.PHONY: test-integration-pg
+test-integration-pg: ## Run live PostgreSQL integration tests against a throwaway TLS postgres:17-alpine container.
+	@set -euo pipefail; \
+	cid=""; \
+	tmpdir="$$(mktemp -d)"; \
+	cleanup() { \
+		if [ -n "$$cid" ]; then $(CONTAINER_TOOL) rm -f "$$cid" >/dev/null 2>&1 || true; fi; \
+		rm -rf "$$tmpdir"; \
+	}; \
+	trap cleanup EXIT; \
+	pg_pass="$$(openssl rand -hex 16)"; \
+	mon_pass="$$(openssl rand -hex 16)"; \
+	unpriv_pass="$$(openssl rand -hex 16)"; \
+	app_pass="$$(openssl rand -hex 16)"; \
+	openssl req -x509 -newkey rsa:2048 -nodes \
+		-keyout "$$tmpdir/server.key" -out "$$tmpdir/server.crt" \
+		-days 1 -subj "/CN=localhost" >/dev/null 2>&1; \
+	chmod 644 "$$tmpdir/server.crt" "$$tmpdir/server.key"; \
+	cid="$$($(CONTAINER_TOOL) run -d --rm --memory=256m \
+		-p 127.0.0.1:0:5432 \
+		-e POSTGRES_DB=lastseen_test \
+		-e POSTGRES_PASSWORD="$$pg_pass" \
+		-v "$$tmpdir:/certs:ro" \
+		postgres:17-alpine \
+		sh -ec 'cp /certs/server.crt /certs/server.key /tmp/ && chown postgres:postgres /tmp/server.crt /tmp/server.key && chmod 600 /tmp/server.key && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key')"; \
+	pg_port="$$($(CONTAINER_TOOL) port "$$cid" 5432/tcp | head -n1 | awk -F: '{print $$NF}')"; \
+	ready=0; \
+	for _ in $$(seq 1 30); do \
+		if $(CONTAINER_TOOL) exec "$$cid" pg_isready -h 127.0.0.1 -U postgres -d lastseen_test >/dev/null 2>&1; then \
+			ready=1; break; \
+		fi; \
+		sleep 1; \
+	done; \
+	if [ "$$ready" -ne 1 ]; then echo "postgres:17-alpine did not become ready in time" >&2; exit 1; fi; \
+	printf "CREATE ROLE lastseen_monitor LOGIN PASSWORD '%s';\nGRANT pg_read_all_stats TO lastseen_monitor;\nCREATE ROLE lastseen_unpriv LOGIN PASSWORD '%s';\nCREATE ROLE payments_app LOGIN PASSWORD '%s';\n" \
+		"$$mon_pass" "$$unpriv_pass" "$$app_pass" | \
+		$(CONTAINER_TOOL) exec -i -e PGPASSWORD="$$pg_pass" "$$cid" \
+			psql -U postgres -d lastseen_test -v ON_ERROR_STOP=1 >/dev/null; \
+	LASTSEEN_PG_HOST=127.0.0.1 \
+	LASTSEEN_PG_PORT="$$pg_port" \
+	LASTSEEN_PG_DB=lastseen_test \
+	LASTSEEN_PG_SSLMODE=require \
+	LASTSEEN_PG_USER=lastseen_monitor \
+	LASTSEEN_PG_PASSWORD="$$mon_pass" \
+	LASTSEEN_PG_IDENTITY=payments_app \
+	LASTSEEN_PG_IDENTITY_PASSWORD="$$app_pass" \
+	LASTSEEN_PG_UNPRIV_USER=lastseen_unpriv \
+	LASTSEEN_PG_UNPRIV_PASSWORD="$$unpriv_pass" \
+	go test $(GOFLAGS) -race -tags integration -v ./internal/provider/postgres/...
