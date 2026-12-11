@@ -1,0 +1,27 @@
+{
+  "schemaVersion": "lastseen.verdict/v1",
+  "rotation": {
+    "name": "db-rotation",
+    "namespace": "payments"
+  },
+  "phase": "Observing",
+  "decision": "Blocked",
+  "confidence": "Low",
+  "firstEligibleAt": null,
+  "evaluatedAt": "2026-01-02T10:00:00Z",
+  "reasons": [
+    {
+      "code": "LS-OLD-CREDENTIAL-ACTIVE",
+      "evidence": "1 active session(s) were still using the old credential."
+    }
+  ],
+  "consumers": [
+    {
+      "kind": "Deployment",
+      "name": "web",
+      "edge": "observed",
+      "rolled": true
+    }
+  ],
+  "advisoryOnly": true
+}

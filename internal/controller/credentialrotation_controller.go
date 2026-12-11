@@ -38,6 +38,7 @@ import (
 
 	securityv1alpha1 "github.com/lastseen-operator/lastseen-operator/api/v1alpha1"
 	"github.com/lastseen-operator/lastseen-operator/internal/discovery"
+	"github.com/lastseen-operator/lastseen-operator/internal/notify"
 	"github.com/lastseen-operator/lastseen-operator/internal/redact"
 	"github.com/lastseen-operator/lastseen-operator/internal/verdict"
 )
@@ -45,7 +46,12 @@ import (
 const (
 	condTypeExternallyManaged = "SecretExternallyManaged"
 	condTypeShadowMode        = "ShadowMode"
-	providerReadyCondition    = "Ready"
+
+	// kstatus condition types.
+	condTypeReady          = "Ready"
+	condTypeReconciling    = "Reconciling"
+	condTypeStalled        = "Stalled"
+	providerReadyCondition = "Ready"
 
 	sampleInterval    = 15 * time.Second
 	maxSampleGap      = 2 * sampleInterval
@@ -119,6 +125,7 @@ type CredentialRotationReconciler struct {
 	Providers  ProviderRegistry
 	Recorder   events.EventRecorder
 	Redactor   *redact.Registry
+	Notifier   notify.Notifier
 
 	// Shadow marks every verdict as an observation (ADR-010).
 	Shadow bool
@@ -222,6 +229,7 @@ func (r *CredentialRotationReconciler) Reconcile(ctx context.Context, req ctrl.R
 	}
 
 	r.emitVerdictEvent(&cr, prev, v, shadow)
+	r.notifyVerdict(ctx, &cr, v, shadow)
 
 	log.Info("evaluated",
 		"decision", string(v.Decision),
@@ -763,6 +771,8 @@ func (r *CredentialRotationReconciler) applyStatus(
 		gv.EvaluatedAt = &t
 	}
 	st.GateVerdict = gv
+	updateFirstEligibleAt(st, v)
+	setKStatusConditions(cr, v)
 
 	var items []securityv1alpha1.EvidenceText
 	if dur.sighting != nil {
@@ -804,6 +814,58 @@ func (r *CredentialRotationReconciler) applyStatus(
 		setCondition(cr, condTypeShadowMode, metav1.ConditionFalse, "ShadowModeDisabled",
 			"Verdicts are advisory. Nothing is changed.")
 	}
+}
+
+// updateFirstEligibleAt keeps the start of the current unbroken SafeToRevoke run.
+// A sampling gap always yields a Blocked verdict, so it clears the value too.
+func updateFirstEligibleAt(st *securityv1alpha1.CredentialRotationStatus, v verdict.Verdict) {
+	if v.Decision != verdict.DecisionSafeToRevoke {
+		st.FirstEligibleAt = nil
+		return
+	}
+	if st.FirstEligibleAt == nil {
+		t := metav1.NewTime(v.EvaluatedAt)
+		st.FirstEligibleAt = &t
+	}
+}
+
+// setKStatusConditions reports the health of the advisory evaluation, not
+// permission to revoke. Messages are fixed text only.
+func setKStatusConditions(cr *securityv1alpha1.CredentialRotation, v verdict.Verdict) {
+	has := func(code verdict.Code) bool {
+		return slices.ContainsFunc(v.Reasons, func(r verdict.Reason) bool { return r.Code == code })
+	}
+	unavailable := has(verdict.CodeEvidenceUnavailable)
+	external := has(verdict.CodeExternallyManaged)
+
+	switch {
+	case unavailable:
+		setCondition(cr, condTypeStalled, metav1.ConditionTrue, "EvidenceUnavailable",
+			"Required evidence is missing or incomplete.")
+	case external:
+		setCondition(cr, condTypeStalled, metav1.ConditionTrue, "ExternallyManaged",
+			"Another system manages this Secret.")
+	default:
+		setCondition(cr, condTypeStalled, metav1.ConditionFalse, "NotStalled", "Evaluation can make progress.")
+	}
+
+	switch {
+	case unavailable || external || v.Decision == verdict.DecisionSafeToRevoke:
+		setCondition(cr, condTypeReconciling, metav1.ConditionFalse, "Evaluated", "No observation is pending.")
+	case cr.Status.RolledAt == nil:
+		setCondition(cr, condTypeReconciling, metav1.ConditionTrue, "AwaitingRollout",
+			"Waiting for consumers to roll to the new credential.")
+	default:
+		setCondition(cr, condTypeReconciling, metav1.ConditionTrue, "Observing", "Observation is in progress.")
+	}
+
+	if unavailable {
+		setCondition(cr, condTypeReady, metav1.ConditionFalse, "EvidenceUnavailable",
+			"The advisory verdict could not be fully evaluated.")
+		return
+	}
+	setCondition(cr, condTypeReady, metav1.ConditionTrue, "VerdictEvaluated",
+		"The advisory verdict was evaluated. This is not permission to revoke.")
 }
 
 func setCondition(cr *securityv1alpha1.CredentialRotation, t string, s metav1.ConditionStatus, reason, msg string) {
@@ -879,6 +941,39 @@ func (r *CredentialRotationReconciler) emitVerdictEvent(
 	msg := fmt.Sprintf("%sDecision=%s Confidence=%s Reasons=[%s]",
 		prefix, v.Decision, v.Confidence, strings.Join(codes, ","))
 	r.Recorder.Eventf(cr, nil, eventType, reason, "Reconcile", "%s", r.redactor().Message(msg, maxEventLen))
+}
+
+// notifyVerdict dispatches a best-effort, fail-open notification after status patch.
+func (r *CredentialRotationReconciler) notifyVerdict(
+	ctx context.Context, cr *securityv1alpha1.CredentialRotation, v verdict.Verdict, shadow bool,
+) {
+	if r.Notifier == nil {
+		return
+	}
+	reasons := make([]notify.Reason, 0, len(v.Reasons))
+	for _, rs := range v.Reasons {
+		reasons = append(reasons, notify.Reason{Code: string(rs.Code), Evidence: rs.Evidence})
+	}
+	var firstEligibleAt *time.Time
+	if cr.Status.FirstEligibleAt != nil {
+		t := cr.Status.FirstEligibleAt.Time
+		firstEligibleAt = &t
+	}
+	var evaluatedAt *time.Time
+	if !v.EvaluatedAt.IsZero() {
+		t := v.EvaluatedAt
+		evaluatedAt = &t
+	}
+	r.Notifier.Notify(ctx, notify.Notification{
+		Namespace:       cr.Namespace,
+		Name:            cr.Name,
+		Decision:        string(v.Decision),
+		Confidence:      string(v.Confidence),
+		FirstEligibleAt: firstEligibleAt,
+		EvaluatedAt:     evaluatedAt,
+		Reasons:         reasons,
+		Shadow:          shadow,
+	})
 }
 
 func prevCodes(gv *securityv1alpha1.GateVerdict) []string {

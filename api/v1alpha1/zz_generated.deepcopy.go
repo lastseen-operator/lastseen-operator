@@ -161,6 +161,10 @@ func (in *CredentialRotationStatus) DeepCopyInto(out *CredentialRotationStatus) 
 		in, out := &in.RolledAt, &out.RolledAt
 		*out = (*in).DeepCopy()
 	}
+	if in.FirstEligibleAt != nil {
+		in, out := &in.FirstEligibleAt, &out.FirstEligibleAt
+		*out = (*in).DeepCopy()
+	}
 	if in.Conditions != nil {
 		in, out := &in.Conditions, &out.Conditions
 		*out = make([]v1.Condition, len(*in))

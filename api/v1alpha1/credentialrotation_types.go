@@ -266,6 +266,11 @@ type CredentialRotationStatus struct {
 	// +optional
 	RolledAt *metav1.Time `json:"rolledAt,omitempty"`
 
+	// firstEligibleAt is when the current unbroken run of SafeToRevoke verdicts
+	// began. It is cleared on any Blocked verdict. Advisory only.
+	// +optional
+	FirstEligibleAt *metav1.Time `json:"firstEligibleAt,omitempty"`
+
 	// +optional
 	// +kubebuilder:validation:MaxItems=16
 	// +listType=map
