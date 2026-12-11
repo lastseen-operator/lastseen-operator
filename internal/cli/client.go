@@ -16,6 +16,8 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	securityv1alpha1 "github.com/lastseen-operator/lastseen-operator/api/v1alpha1"
 )
 
 const (
@@ -120,12 +122,15 @@ func NewConfigFromFlags(kubeconfigPath, contextName string) (*rest.Config, error
 }
 
 // NewAPIReader builds an uncached reader that talks to the API server directly.
-// Only the built-in client-go types are registered. Wrap the result in
-// ReadOnlyNamespaceClient before use.
+// The built-in client-go types and the Lastseen API are registered. Wrap the
+// result in ReadOnlyNamespaceClient before use.
 func NewAPIReader(cfg *rest.Config) (client.Reader, error) {
 	s := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(s); err != nil {
 		return nil, fmt.Errorf("registering built-in types: %w", err)
+	}
+	if err := securityv1alpha1.AddToScheme(s); err != nil {
+		return nil, fmt.Errorf("registering Lastseen types: %w", err)
 	}
 	c, err := client.New(cfg, client.Options{Scheme: s})
 	if err != nil {

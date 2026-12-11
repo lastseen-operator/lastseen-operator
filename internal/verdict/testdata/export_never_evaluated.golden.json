@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "lastseen.verdict/v1",
+  "rotation": {
+    "name": "db-rotation",
+    "namespace": "payments"
+  },
+  "phase": "Unknown",
+  "decision": "Blocked",
+  "confidence": "Low",
+  "firstEligibleAt": null,
+  "evaluatedAt": null,
+  "reasons": [],
+  "consumers": [],
+  "advisoryOnly": true
+}

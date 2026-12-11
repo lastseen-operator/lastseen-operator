@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/lastseen-operator/lastseen-operator/schemas/lastseen.verdict.v1.schema.json",
+  "title": "Lastseen rotation verdict export, version 1",
+  "description": "One element of the array written by 'kubectl-lastseen report -o json'. Advisory only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "rotation", "phase", "decision", "confidence", "firstEligibleAt", "evaluatedAt", "reasons", "consumers", "advisoryOnly"],
+  "properties": {
+    "schemaVersion": { "const": "lastseen.verdict/v1" },
+    "rotation": { "$ref": "#/$defs/rotation" },
+    "phase": { "enum": ["Staged", "Distributed", "Rolled", "Observing", "RolledBack", "Failed", "Unknown"] },
+    "decision": { "enum": ["Blocked", "NoKnownBlockers"] },
+    "confidence": { "enum": ["Low", "Medium", "High"] },
+    "firstEligibleAt": { "type": ["string", "null"], "format": "date-time" },
+    "evaluatedAt": { "type": ["string", "null"], "format": "date-time" },
+    "reasons": { "type": "array", "items": { "$ref": "#/$defs/reason" } },
+    "consumers": { "type": "array", "items": { "$ref": "#/$defs/consumer" } },
+    "advisoryOnly": { "const": true }
+  },
+  "$defs": {
+    "rotation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "namespace"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "namespace": { "type": "string", "minLength": 1 }
+      }
+    },
+    "reason": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "evidence"],
+      "properties": {
+        "code": { "type": "string", "pattern": "^LS-[A-Z-]+$" },
+        "evidence": { "type": "string" }
+      }
+    },
+    "consumer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "edge", "rolled"],
+      "properties": {
+        "kind": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "edge": { "enum": ["observed", "inferred"] },
+        "rolled": { "type": "boolean" }
+      }
+    }
+  }
+}

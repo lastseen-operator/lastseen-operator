@@ -1,0 +1,22 @@
+{
+  "schemaVersion": "lastseen.verdict/v1",
+  "rotation": {
+    "name": "db-rotation",
+    "namespace": "payments"
+  },
+  "phase": "Observing",
+  "decision": "NoKnownBlockers",
+  "confidence": "High",
+  "firstEligibleAt": "2026-01-02T09:00:00Z",
+  "evaluatedAt": "2026-01-02T10:00:00Z",
+  "reasons": [],
+  "consumers": [
+    {
+      "kind": "Deployment",
+      "name": "web",
+      "edge": "observed",
+      "rolled": true
+    }
+  ],
+  "advisoryOnly": true
+}

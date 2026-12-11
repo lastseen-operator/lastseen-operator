@@ -20,6 +20,7 @@ import (
 	"crypto/tls"
 	"flag"
 	"os"
+	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -38,6 +39,7 @@ import (
 
 	securityv1alpha1 "github.com/lastseen-operator/lastseen-operator/api/v1alpha1"
 	"github.com/lastseen-operator/lastseen-operator/internal/controller"
+	"github.com/lastseen-operator/lastseen-operator/internal/notify"
 	"github.com/lastseen-operator/lastseen-operator/internal/redact"
 	// +kubebuilder:scaffold:imports
 )
@@ -65,6 +67,9 @@ func main() {
 	var secureMetrics bool
 	var enableHTTP2 bool
 	var shadowMode bool
+	var notifyWebhookURL string
+	var notifySlackWebhookURL string
+	var notifyRateLimit time.Duration
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -87,6 +92,14 @@ func main() {
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
 	flag.BoolVar(&shadowMode, "shadow-mode", true,
 		"Record verdicts as shadow-mode observations (ADR-010). The operator never changes workloads either way.")
+	flag.StringVar(&notifyWebhookURL, "notify-webhook-url", "",
+		"Operator-level HTTPS generic webhook URL for advisory notifications "+
+			"(falls back to LASTSEEN_NOTIFY_WEBHOOK_URL).")
+	flag.StringVar(&notifySlackWebhookURL, "notify-slack-webhook-url", "",
+		"Operator-level HTTPS Slack incoming webhook URL for advisory notifications "+
+			"(falls back to LASTSEEN_NOTIFY_SLACK_WEBHOOK_URL).")
+	flag.DurationVar(&notifyRateLimit, "notify-rate-limit", notify.DefaultRateLimit,
+		"Minimum interval between notifications per CredentialRotation.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -97,6 +110,22 @@ func main() {
 	redactor := redact.NewRegistry()
 	baseLog := zap.New(zap.UseFlagOptions(&opts))
 	ctrl.SetLogger(logr.New(redact.NewLogSink(baseLog.GetSink(), redactor)))
+
+	if notifyWebhookURL == "" {
+		notifyWebhookURL = os.Getenv("LASTSEEN_NOTIFY_WEBHOOK_URL")
+	}
+	if notifySlackWebhookURL == "" {
+		notifySlackWebhookURL = os.Getenv("LASTSEEN_NOTIFY_SLACK_WEBHOOK_URL")
+	}
+	notifier := notify.New(notify.Config{
+		WebhookURL:      notifyWebhookURL,
+		SlackWebhookURL: notifySlackWebhookURL,
+		RateLimit:       notifyRateLimit,
+		Timeout:         notify.DefaultTimeout,
+		Redactor:        redactor,
+	})
+	setupLog.Info("Notification dispatcher configured",
+		"webhookEnabled", notifyWebhookURL != "", "slackEnabled", notifySlackWebhookURL != "", "rateLimit", notifyRateLimit.String())
 
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
 	// due to its vulnerabilities. More specifically, disabling http/2 will
@@ -208,6 +237,7 @@ func main() {
 		RESTMapper: mgr.GetRESTMapper(),
 		Recorder:   mgr.GetEventRecorder("credentialrotation"),
 		Redactor:   redactor,
+		Notifier:   notifier,
 		Shadow:     shadowMode,
 		Providers:  liveRegistry,
 	}).SetupWithManager(mgr); err != nil {

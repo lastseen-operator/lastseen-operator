@@ -20,10 +20,12 @@ const usage = `Usage: kubectl-lastseen <command> [flags]
 
 Commands:
   scan     read-only scan of one namespace for consumers of a Secret
+  report   advisory shadow report for the CredentialRotations in a namespace
   version  print the version
 
-Run 'kubectl-lastseen scan --help' for the scan flags.
-Exit codes: 0 no known consumers, 1 error, 2 consumers found or scan incomplete.
+Run 'kubectl-lastseen <command> --help' for the flags.
+Exit codes: 0 no known consumers or blockers, 1 error,
+2 consumers or blockers found, or nothing could be assessed.
 `
 
 func main() {
@@ -40,6 +42,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return cli.RunScan(ctx, args[1:], stdout, stderr)
+	case "report":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return cli.RunReport(ctx, args[1:], stdout, stderr)
 	case "version", "--version":
 		_, _ = fmt.Fprintf(stdout, "kubectl-lastseen %s\n", version)
 		return cli.ExitOK
