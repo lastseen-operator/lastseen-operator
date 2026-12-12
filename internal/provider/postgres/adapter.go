@@ -45,7 +45,7 @@ const (
 const (
 	preflightSQL  = `SELECT pg_has_role(current_user, 'pg_read_all_stats', 'MEMBER')`
 	roleExistsSQL = `SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)`
-	sessionsSQL   = `SELECT usename, state, backend_start, xact_start, COALESCE(host(client_addr), '') FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND usename = $1`
+	sessionsSQL   = `SELECT usename, state, backend_start, GREATEST(xact_start, state_change), COALESCE(host(client_addr), '') FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND usename = $1`
 )
 
 // SessionStats mirrors controller.SessionEvidence field for field. It is

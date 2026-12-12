@@ -534,7 +534,7 @@ func TestSourceNeverWritesAndNeverReadsForbiddenColumns(t *testing.T) {
 
 func TestSessionsStatementProjectsOnlyAllowedColumns(t *testing.T) {
 	for _, want := range []string{
-		"usename, state, backend_start, xact_start, COALESCE(host(client_addr), '')",
+		"usename, state, backend_start, GREATEST(xact_start, state_change), COALESCE(host(client_addr), '')",
 		"backend_type = 'client backend'",
 		"pid <> pg_backend_pid()",
 	} {
