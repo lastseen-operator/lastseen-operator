@@ -1,5 +1,9 @@
 # lastseen-operator
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/lastseen-operator/lastseen-operator/badge)](https://scorecard.dev/viewer/?uri=github.com/lastseen-operator/lastseen-operator)
+
+The Scorecard badge shows a score only after `scorecard.yml` has run once on `main`.
+
 **Advisory-only Kubernetes operator and read-only `kubectl` plugin (`kubectl-lastseen`) that checks whether an old database credential still has active consumers before you revoke it.**
 
 `lastseen-operator` gathers evidence and reports it. It never revokes, deletes, or alters a provider credential, and it never mutates workloads or Secrets (v0.x advisory-only invariant).

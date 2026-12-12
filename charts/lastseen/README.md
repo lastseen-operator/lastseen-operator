@@ -5,7 +5,15 @@ and never changes workloads or Secrets.
 
 ## Install
 
-No image or chart has been published yet. Build the image yourself and point the chart at it:
+Released versions are published to `oci://ghcr.io/lastseen-operator/charts/lastseen`
+(see [docs/RELEASING.md](../../docs/RELEASING.md)):
+
+```sh
+helm install lastseen oci://ghcr.io/lastseen-operator/charts/lastseen --version <version> \
+  -n lastseen-system --create-namespace
+```
+
+To run unreleased code, build the image yourself and point the chart at it:
 
 ```sh
 helm install lastseen charts/lastseen -n lastseen-system --create-namespace \
@@ -22,7 +30,9 @@ Helm v3 and v4 install the files in `crds/` only when the CRD does not exist yet
 Before every `helm upgrade`, apply the CRDs from the chart version you are upgrading to:
 
 ```sh
-# 1. From a checkout of the new version, review what would change.
+# 1. Get the CRDs: use a checkout of the new version, or
+#    helm pull oci://ghcr.io/lastseen-operator/charts/lastseen --version <version> --untar
+#    and use lastseen/crds/ below. Then review what would change.
 kubectl diff --server-side --force-conflicts -f charts/lastseen/crds/
 # 2. Apply.
 kubectl apply --server-side --force-conflicts -f charts/lastseen/crds/
