@@ -313,6 +313,29 @@ func Evaluate(in Input) Verdict {
 	return v
 }
 
+// EffectiveWindow returns the observation window Evaluate enforces: the longer
+// of minWindow and the longest CronJob period times the slack. Callers use it to
+// decide how long a sighting must be remembered. An invalid slack is treated as
+// the maximum so the answer is never too short.
+func EffectiveWindow(now time.Time, minWindow time.Duration, slackPercent int, consumers []Consumer) time.Duration {
+	slack := slackPercent
+	if slack == 0 {
+		slack = DefaultScheduleSlackPercent
+	} else if slack < MinScheduleSlackPercent || slack > MaxScheduleSlackPercent {
+		slack = MaxScheduleSlackPercent
+	}
+	effective := minWindow
+	for _, c := range consumers {
+		if c.Schedule == "" || now.IsZero() {
+			continue
+		}
+		if period, ok := cronPeriod(c.Schedule, now); ok {
+			effective = max(effective, scaleDuration(period, slack))
+		}
+	}
+	return effective
+}
+
 // provenHigh re-checks every High condition from the raw input, independent
 // of the tier logic above, so a bug there cannot alone produce an unblocked verdict.
 func provenHigh(in Input, eligibleAt *time.Time) bool {

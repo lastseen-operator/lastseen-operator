@@ -327,6 +327,24 @@ kind-smoke: ## In-cluster smoke test on a throwaway single-node Kind cluster; ve
 	@test -x scripts/kind-smoke.sh || { echo "scripts/kind-smoke.sh is missing or not executable."; exit 1; }
 	GOFLAGS="$(GOFLAGS)" ./scripts/kind-smoke.sh
 
+.PHONY: test-integrations-kind
+test-integrations-kind: ## Ecosystem integration test on a throwaway Kind cluster (ESO producer interplay, GitOps server-side apply). Does not install ESO, Reloader, Argo CD, Flux or Vault.
+	@test -x scripts/test-integrations.sh || { echo "scripts/test-integrations.sh is missing or not executable."; exit 1; }
+	GOFLAGS="$(GOFLAGS)" ./scripts/test-integrations.sh
+
+##@ Benchmark
+
+BENCH_SEED ?= 20261211
+BENCH_COMMIT = $(shell git rev-parse HEAD 2>/dev/null || echo unknown)$(shell git diff --quiet HEAD -- . ':!docs/benchmarks' 2>/dev/null || echo -dirty)
+
+.PHONY: bench
+bench: ## Run the full falsification benchmark (30 trials x 4 families) and write docs/benchmarks/{results.json,RESULTS.md}.
+	go run $(GOFLAGS) ./bench/cmd/lastseen-bench --trials-per-family=30 --seed=$(BENCH_SEED) --out=docs/benchmarks --commit="$(BENCH_COMMIT)"
+
+.PHONY: bench-smoke
+bench-smoke: ## Fast in-memory benchmark gate for PRs (5 trials x 4 families, no files written).
+	go run $(GOFLAGS) ./bench/cmd/lastseen-bench --trials-per-family=5 --seed=$(BENCH_SEED) --commit="$(BENCH_COMMIT)"
+
 ##@ Demo
 
 .PHONY: demo demo-clean

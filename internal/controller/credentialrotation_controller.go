@@ -192,7 +192,14 @@ func (r *CredentialRotationReconciler) Reconcile(ctx context.Context, req ctrl.R
 	p := r.gatherProvider(ctx, &cr, window, now, d.podIPs)
 
 	// Reconstruct SIGKILL-durable continuity strictly from persisted .status timestamps.
-	dur := mergeDurableState(orig.Status, cr.Status.RolledAt, p, window, now)
+	// Sightings and gaps must be remembered for the whole effective window (the
+	// longest CronJob period times the slack), not only minObservationWindow.
+	// Zero means never expire, which is the safe choice when the scan is incomplete.
+	retention := verdict.EffectiveWindow(now, window, slack, d.consumers)
+	if d.scanErr || d.truncated {
+		retention = 0
+	}
+	dur := mergeDurableState(orig.Status, cr.Status.RolledAt, p, retention, now)
 
 	in := verdict.Input{
 		Now:                    now,
@@ -315,6 +322,13 @@ func mergeDurableState(
 		prev.GateVerdict != nil && prev.GateVerdict.EvaluatedAt != nil &&
 		now.Sub(prev.GateVerdict.EvaluatedAt.Time) > maxSampleGap {
 		out.gapDetected = true
+	}
+	// A failed or unavailable sample is a hole in the observation too: nothing
+	// was watching the old credential, so remember it like a restart gap.
+	if prev.Phase == securityv1alpha1.PhaseObserving && !out.gapDetected &&
+		(!p.configured || p.err || !p.preflightOK || p.unsupported) {
+		t := now.UTC()
+		out.gapAt = &t
 	}
 	if out.gapDetected {
 		t := now.UTC()

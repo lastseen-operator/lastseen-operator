@@ -54,6 +54,8 @@ jobs:
           go-version-file: go.mod
       - name: Run tests (includes the RBAC guard)
         run: make test
+      - name: Fast benchmark gate (no false-safe outside documented weaknesses)
+        run: make bench-smoke
 
   lint:
     name: Lint
