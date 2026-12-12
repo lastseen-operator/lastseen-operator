@@ -1,0 +1,42 @@
+{{- if and .Values.metrics.enabled .Values.metrics.secure }}
+# The manager needs these to authenticate and authorize metrics scrapes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "lastseen.fullname" . }}-metrics-auth-role
+  labels:
+    {{- include "lastseen.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["subjectaccessreviews"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "lastseen.fullname" . }}-metrics-auth-rolebinding
+  labels:
+    {{- include "lastseen.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "lastseen.fullname" . }}-metrics-auth-role
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "lastseen.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+# Not bound to anything. Bind it to your scraper's ServiceAccount.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "lastseen.fullname" . }}-metrics-reader
+  labels:
+    {{- include "lastseen.labels" . | nindent 4 }}
+rules:
+  - nonResourceURLs: ["/metrics"]
+    verbs: ["get"]
+{{- end }}

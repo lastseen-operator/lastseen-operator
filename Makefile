@@ -411,3 +411,18 @@ test-integration-pg: ## Run live PostgreSQL integration tests against a throwawa
 	LASTSEEN_PG_UNPRIV_USER=lastseen_unpriv \
 	LASTSEEN_PG_UNPRIV_PASSWORD="$$unpriv_pass" \
 	go test $(GOFLAGS) -race -tags integration -v ./internal/provider/postgres/...
+
+##@ Release
+
+.PHONY: sync-chart
+sync-chart: manifests ## Regenerate the Helm chart CRDs and RBAC rules from config/.
+	hack/sync-chart.sh
+
+.PHONY: verify-release
+verify-release: sync-chart ## Lint and render the chart, check its RBAC, and dry-run the release build.
+	hack/verify-release.sh
+
+.PHONY: helm-smoke
+helm-smoke: ## Install the chart on a throwaway Kind cluster and check rollout and RBAC.
+	@test -x scripts/helm-smoke.sh || { echo "scripts/helm-smoke.sh is missing or not executable."; exit 1; }
+	./scripts/helm-smoke.sh

@@ -1,0 +1,54 @@
+# Only one installation per cluster is supported: the CRDs and ClusterRoles are cluster-wide.
+image:
+  repository: ghcr.io/lastseen-operator/lastseen-operator
+  # Empty means the chart's appVersion.
+  tag: ""
+  # If set (sha256:...), the image is pinned by digest and the tag is ignored.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+replicaCount: 1
+leaderElection:
+  enabled: true
+
+# Namespaces whose CredentialRotation objects are reconciled. Empty means all.
+# This narrows what the manager watches. It does NOT narrow RBAC.
+watchNamespaces: []
+
+# Record verdicts as shadow-mode observations (ADR-010). The operator never changes workloads either way.
+shadowMode: true
+
+serviceAccount:
+  annotations: {}
+
+metrics:
+  enabled: true
+  # HTTPS with Kubernetes authentication and authorization. Adds a small ClusterRole.
+  secure: true
+  port: 8443
+
+serviceMonitor:
+  # Needs the Prometheus Operator CRDs.
+  enabled: false
+  labels: {}
+  interval: 30s
+  # The manager generates a self-signed certificate, so verification is off by default.
+  insecureSkipVerify: true
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 128Mi
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
