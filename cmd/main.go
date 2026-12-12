@@ -19,7 +19,9 @@ package main
 import (
 	"crypto/tls"
 	"flag"
+	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
@@ -29,8 +31,10 @@ import (
 	"github.com/go-logr/logr"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/apimachinery/pkg/util/validation"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
@@ -56,6 +60,25 @@ func init() {
 	// +kubebuilder:scaffold:scheme
 }
 
+// parseWatchNamespaces turns the --watch-namespaces value into cache settings.
+// An empty value means every namespace (a nil map). A blank or invalid entry is an
+// error, because silently widening the watched scope would be wrong.
+func parseWatchNamespaces(raw string) (map[string]cache.Config, error) {
+	var namespaces map[string]cache.Config
+	if raw == "" {
+		return namespaces, nil
+	}
+	namespaces = map[string]cache.Config{}
+	for part := range strings.SplitSeq(raw, ",") {
+		name := strings.TrimSpace(part)
+		if problems := validation.IsDNS1123Label(name); len(problems) > 0 {
+			return nil, fmt.Errorf("invalid --watch-namespaces entry %q: %s", name, strings.Join(problems, "; "))
+		}
+		namespaces[name] = cache.Config{}
+	}
+	return namespaces, nil
+}
+
 // nolint:gocyclo
 func main() {
 	var metricsAddr string
@@ -67,6 +90,7 @@ func main() {
 	var secureMetrics bool
 	var enableHTTP2 bool
 	var shadowMode bool
+	var watchNamespacesFlag string
 	var notifyWebhookURL string
 	var notifySlackWebhookURL string
 	var notifyRateLimit time.Duration
@@ -92,6 +116,9 @@ func main() {
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
 	flag.BoolVar(&shadowMode, "shadow-mode", true,
 		"Record verdicts as shadow-mode observations (ADR-010). The operator never changes workloads either way.")
+	flag.StringVar(&watchNamespacesFlag, "watch-namespaces", "",
+		"Comma-separated namespaces whose CredentialRotations are reconciled. Empty means all. "+
+			"Does not change RBAC.")
 	flag.StringVar(&notifyWebhookURL, "notify-webhook-url", "",
 		"Operator-level HTTPS generic webhook URL for advisory notifications "+
 			"(falls back to LASTSEEN_NOTIFY_WEBHOOK_URL).")
@@ -195,8 +222,15 @@ func main() {
 		metricsServerOptions.KeyName = metricsCertKey
 	}
 
+	watchNamespaces, err := parseWatchNamespaces(watchNamespacesFlag)
+	if err != nil {
+		setupLog.Error(err, "Invalid flag value")
+		os.Exit(1)
+	}
+
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme:                 scheme,
+		Cache:                  cache.Options{DefaultNamespaces: watchNamespaces},
 		Metrics:                metricsServerOptions,
 		WebhookServer:          webhookServer,
 		HealthProbeBindAddress: probeAddr,
