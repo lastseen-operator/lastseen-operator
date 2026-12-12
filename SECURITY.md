@@ -1,6 +1,14 @@
 # Security policy
 
-lastseen-operator is pre-alpha. Only the latest commit on the main branch is supported.
+lastseen-operator is pre-alpha.
+
+## Supported versions
+
+| Version | Supported |
+| --- | --- |
+| `main` | Yes |
+| `0.1.x` (from the first release) | Yes |
+| Anything older | No |
 
 ## Reporting a vulnerability
 
@@ -17,6 +25,11 @@ The project currently has one maintainer, so these are best-effort commitments:
 - An initial assessment (accepted, needs more information, or declined, with reasons) within 14 days.
 - A coordinated disclosure date agreed with you, normally within 90 days of the report.
 - Credit in the advisory, if you want it.
+
+## Verifying release artifacts
+
+Releases are built by GitHub Actions and signed without long-lived keys.
+Verify the image, chart, SBOM and binaries before you use them: see [docs/RELEASING.md](docs/RELEASING.md#verify-a-release).
 
 ## Scope
 

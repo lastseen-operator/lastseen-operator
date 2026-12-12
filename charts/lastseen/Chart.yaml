@@ -1,0 +1,13 @@
+apiVersion: v2
+name: lastseen
+description: Advisory-only operator that reports whether an old database credential still has consumers.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/lastseen-operator/lastseen-operator
+sources:
+  - https://github.com/lastseen-operator/lastseen-operator
+keywords:
+  - credentials
+  - rotation
+  - security
