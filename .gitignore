@@ -31,3 +31,4 @@ go.work
 .venv-docs/
 site/
 __pycache__/
+/dist/

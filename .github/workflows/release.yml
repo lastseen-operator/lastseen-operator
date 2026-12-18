@@ -49,6 +49,7 @@ jobs:
       - run: hack/check-rbac.sh
       - name: Fail if generated files differ from the tag
         run: |
+          rm -rf dist
           changes="$(git status --porcelain)"
           if [ -n "${changes}" ]; then
             echo "::error::Verification changed the working tree."
