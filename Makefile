@@ -426,3 +426,37 @@ verify-release: sync-chart ## Lint and render the chart, check its RBAC, and dry
 helm-smoke: ## Install the chart on a throwaway Kind cluster and check rollout and RBAC.
 	@test -x scripts/helm-smoke.sh || { echo "scripts/helm-smoke.sh is missing or not executable."; exit 1; }
 	./scripts/helm-smoke.sh
+
+##@ Documentation
+
+DOCS_VENV ?= .venv-docs
+DOCS_PYTHON3 ?= python3
+DOCS_BIN := $(DOCS_VENV)/bin
+
+.PHONY: docs-venv
+docs-venv: $(DOCS_BIN)/mkdocs ## Create the Python virtual environment for the docs toolchain.
+
+$(DOCS_BIN)/mkdocs: hack/docs-requirements.txt
+	$(DOCS_PYTHON3) -m venv $(DOCS_VENV)
+	$(DOCS_BIN)/pip install --quiet --disable-pip-version-check -r hack/docs-requirements.txt
+	@touch $@
+
+.PHONY: sync-docs
+sync-docs: manifests docs-venv ## Regenerate docs/reference/*.md from config/crd/bases.
+	./hack/sync-crd-docs.sh
+
+.PHONY: docs-drift
+docs-drift: docs-venv ## Fail if docs/reference/*.md is out of date with the CRDs.
+	./hack/sync-crd-docs.sh --check
+
+.PHONY: docs-build
+docs-build: docs-drift ## Check CRD reference drift, then build the site with mkdocs --strict.
+	$(DOCS_BIN)/mkdocs build --strict
+
+.PHONY: docs-serve
+docs-serve: docs-venv ## Serve the docs locally at http://127.0.0.1:8000.
+	$(DOCS_BIN)/mkdocs serve
+
+.PHONY: quickstart-test
+quickstart-test: ## Run docs/quickstart.md on a throwaway Kind cluster (the doc is the test).
+	./scripts/test-quickstart.sh
