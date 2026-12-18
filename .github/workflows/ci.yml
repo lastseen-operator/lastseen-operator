@@ -149,3 +149,38 @@ jobs:
         env:
           SMOKE_WAIT: 180s
         run: ./scripts/helm-smoke.sh
+
+  docs-build:
+    name: Docs build and CRD reference drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check CRD reference pages and build the site (strict)
+        run: make docs-build
+
+  quickstart-kind:
+    name: Quickstart on Kind (the doc is the test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install Kind and kubectl
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          install_only: true
+      - name: Run docs/quickstart.md
+        env:
+          SMOKE_WAIT: 180s
+        run: ./scripts/test-quickstart.sh

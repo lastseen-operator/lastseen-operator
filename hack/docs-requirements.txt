@@ -1,0 +1,6 @@
+# Pinned documentation toolchain (used by `make docs-venv`, CI and docs.yml).
+# Only top-level packages are pinned; pip resolves the rest.
+# MkDocs 2.x is a different, incompatible project line: stay on 1.6.x.
+mkdocs==1.6.1
+mkdocs-material==9.8.2
+PyYAML==6.0.3
