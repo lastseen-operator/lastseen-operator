@@ -1,6 +1,6 @@
 module github.com/lastseen-operator/lastseen-operator
 
-go 1.26.12
+go 1.26.11
 
 require (
 	github.com/go-logr/logr v1.4.4
