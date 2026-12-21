@@ -64,6 +64,10 @@ type Consumer struct {
 	Edge      string // EdgeObserved or EdgeInferred; anything else counts as inferred
 	Rolled    bool
 	Schedule  string // CronJob schedule, empty for other kinds
+
+	ReferencesOldKey     bool
+	ReferencesNewKey     bool
+	UnobservableKeyUsage bool
 }
 
 // Input is everything Evaluate may look at. Errors are deliberately plain
@@ -85,10 +89,11 @@ type Input struct {
 	UnattributedSessions int
 	AmbiguousSessions    int
 
-	ScanErr            bool
-	ConsumersTruncated bool
-	ExternallyManaged  bool
-	Consumers          []Consumer
+	ScanErr              bool
+	ConsumersTruncated   bool
+	ExternallyManaged    bool
+	KeyMappingConfigured bool
+	Consumers            []Consumer
 }
 
 // Reason is one active blocking code with evidence text built from counts and
@@ -203,7 +208,7 @@ func Evaluate(in Input) Verdict {
 	}
 
 	// Consumers and CronJob period.
-	var unrolled, inferred []string
+	var unrolled, inferred, oldKey, dualKey, unobservable []string
 	var maxPeriod time.Duration
 	for _, c := range in.Consumers {
 		ref := consumerRef(c)
@@ -212,6 +217,15 @@ func Evaluate(in Input) Verdict {
 		}
 		if c.Edge != EdgeObserved {
 			inferred = append(inferred, ref)
+		}
+		if c.ReferencesOldKey {
+			oldKey = append(oldKey, ref)
+			if c.ReferencesNewKey {
+				dualKey = append(dualKey, ref)
+			}
+		}
+		if in.KeyMappingConfigured && c.UnobservableKeyUsage {
+			unobservable = append(unobservable, ref)
 		}
 		if c.Schedule == "" || in.Now.IsZero() {
 			continue
@@ -226,14 +240,26 @@ func Evaluate(in Input) Verdict {
 			maxPeriod = period
 		}
 	}
-	if len(unrolled) > 0 {
-		evidence[CodeConsumerUnrolled] = ev(CodeConsumerUnrolled,
-			"<count>", strconv.Itoa(len(unrolled)), "<consumers>", listRefs(unrolled))
+	addConsumers := func(code Code, refs []string) bool {
+		if len(refs) == 0 {
+			return false
+		}
+		evidence[code] = ev(code, "<count>", strconv.Itoa(len(refs)), "<consumers>", listRefs(refs))
+		return true
+	}
+	if addConsumers(CodeConsumerUnrolled, unrolled) {
 		low = true
 	}
-	if len(inferred) > 0 {
-		evidence[CodeConsumerInferredUnverified] = ev(CodeConsumerInferredUnverified,
-			"<count>", strconv.Itoa(len(inferred)), "<consumers>", listRefs(inferred))
+	if addConsumers(CodeOldKeyReferenced, oldKey) {
+		low = true
+	}
+	if addConsumers(CodeDualKeyReference, dualKey) {
+		low = true
+	}
+	if addConsumers(CodeConsumerInferredUnverified, inferred) {
+		medium = true
+	}
+	if addConsumers(CodeKeyUsageUnobservable, unobservable) {
 		medium = true
 	}
 	if in.ExternallyManaged {
@@ -356,6 +382,12 @@ func provenHigh(in Input, eligibleAt *time.Time) bool {
 	}
 	for _, c := range in.Consumers {
 		if !c.Rolled || c.Edge != EdgeObserved {
+			return false
+		}
+		if c.ReferencesOldKey {
+			return false
+		}
+		if in.KeyMappingConfigured && c.UnobservableKeyUsage {
 			return false
 		}
 	}

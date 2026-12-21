@@ -73,9 +73,15 @@ type Scanner struct {
 	PageSize     int64 // zero means DefaultPageSize
 }
 
-// Scan returns the consumers in the namespace whose pod templates reference the Secret.
-// On any error it returns an empty Result and the error, never a partial answer.
+// Scan is ScanWithKeys with no key mapping: the key usage flags stay false.
 func (s *Scanner) Scan(ctx context.Context, namespace, secretName string) (Result, error) {
+	return s.ScanWithKeys(ctx, namespace, secretName, KeyNames{})
+}
+
+// ScanWithKeys returns the consumers in the namespace whose pod templates
+// reference the Secret, classified against the key names.
+// On any error it returns an empty Result and the error, never a partial answer.
+func (s *Scanner) ScanWithKeys(ctx context.Context, namespace, secretName string, keys KeyNames) (Result, error) {
 	if namespace == "" {
 		return Result{}, ErrNamespaceRequired
 	}
@@ -94,7 +100,7 @@ func (s *Scanner) Scan(ctx context.Context, namespace, secretName string) (Resul
 		page = DefaultPageSize
 	}
 
-	c := &collector{secret: secretName, limit: limit, cron: map[string]Match{}}
+	c := &collector{secret: secretName, keys: keys, limit: limit, cron: map[string]Match{}}
 
 	// CronJobs come before Jobs so that Jobs can be folded into them as they are read.
 	steps := []struct {
@@ -189,6 +195,7 @@ func (s *Scanner) paginate(ctx context.Context, namespace string, page int64,
 
 type collector struct {
 	secret    string
+	keys      KeyNames
 	limit     int
 	consumers []Consumer
 	truncated bool
@@ -202,6 +209,7 @@ func (c *collector) record(kind, name, schedule string, m Match) bool {
 		c.truncated = true
 		return true
 	}
+	m = m.Classify(c.keys)
 	c.consumers = append(c.consumers, Consumer{
 		Kind: kind, Name: name, Schedule: schedule, Edge: EdgeInferred,
 		ReferenceKinds: referenceKinds(m), Match: m,

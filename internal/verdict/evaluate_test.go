@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -121,8 +122,10 @@ func checkInvariants(t *testing.T, name string, v Verdict) {
 func TestReasonCodeCatalog(t *testing.T) {
 	want := []Code{
 		"LS-OLD-CREDENTIAL-ACTIVE", "LS-UNATTRIBUTED-CLIENT", "LS-AMBIGUOUS-ATTRIBUTION",
-		"LS-CONSUMER-UNROLLED", "LS-CONSUMER-INFERRED-UNVERIFIED", "LS-EXTERNALLY-MANAGED",
-		"LS-EVIDENCE-UNAVAILABLE", "LS-WINDOW-NOT-ELAPSED",
+		"LS-OLD-KEY-REFERENCED", "LS-DUAL-KEY-REFERENCE",
+		"LS-CONSUMER-UNROLLED", "LS-CONSUMER-INFERRED-UNVERIFIED",
+		"LS-KEY-USAGE-UNOBSERVABLE",
+		"LS-EXTERNALLY-MANAGED", "LS-EVIDENCE-UNAVAILABLE", "LS-WINDOW-NOT-ELAPSED",
 	}
 	got := AllReasonCodes()
 	if len(got) != len(want) {
@@ -257,6 +260,10 @@ func TestAllCodesInPrecedenceOrder(t *testing.T) {
 	in.ActiveOldSessions = 1
 	in.UnattributedSessions = 1
 	in.AmbiguousSessions = 1
+	in.KeyMappingConfigured = true
+	in.Consumers[0].ReferencesOldKey = true
+	in.Consumers[0].ReferencesNewKey = true
+	in.Consumers[0].UnobservableKeyUsage = true
 	in.Consumers[0].Rolled = false
 	in.Consumers[0].Edge = EdgeInferred
 	in.ExternallyManaged = true
@@ -809,4 +816,62 @@ func TestPackageIsPure(t *testing.T) {
 			t.Errorf("%s reads the wall clock; only Input.Now may be used", f)
 		}
 	}
+}
+
+func TestEvaluate_KeyMappingEnforcement(t *testing.T) {
+	t.Run("restarted consumer still referencing old key is blocked with Low confidence", func(t *testing.T) {
+		in := highInput()
+		in.KeyMappingConfigured = true
+		in.Consumers[0].Rolled = true
+		in.Consumers[0].ReferencesOldKey = true
+		v := Evaluate(in)
+		checkInvariants(t, "old key referenced", v)
+		if v.Decision != DecisionBlocked || v.Confidence != ConfidenceLow {
+			t.Fatalf("got %s/%s, want Blocked/Low", v.Decision, v.Confidence)
+		}
+		if !slices.Contains(codesOf(v), CodeOldKeyReferenced) {
+			t.Fatalf("missing %s in %v", CodeOldKeyReferenced, codesOf(v))
+		}
+	})
+
+	t.Run("dual key reference emits both LS-OLD-KEY-REFERENCED and LS-DUAL-KEY-REFERENCE", func(t *testing.T) {
+		in := highInput()
+		in.KeyMappingConfigured = true
+		in.Consumers[0].ReferencesOldKey = true
+		in.Consumers[0].ReferencesNewKey = true
+		v := Evaluate(in)
+		checkInvariants(t, "dual key", v)
+		if v.Decision != DecisionBlocked || v.Confidence != ConfidenceLow {
+			t.Fatalf("got %s/%s, want Blocked/Low", v.Decision, v.Confidence)
+		}
+		codes := codesOf(v)
+		if !slices.Contains(codes, CodeOldKeyReferenced) || !slices.Contains(codes, CodeDualKeyReference) {
+			t.Fatalf("got codes %v, want both old-key and dual-key codes", codes)
+		}
+	})
+
+	t.Run("unobservable key usage caps confidence below High and blocks", func(t *testing.T) {
+		in := highInput()
+		in.KeyMappingConfigured = true
+		in.Consumers[0].UnobservableKeyUsage = true
+		v := Evaluate(in)
+		checkInvariants(t, "unobservable key", v)
+		if v.Decision != DecisionBlocked || v.Confidence != ConfidenceMedium {
+			t.Fatalf("got %s/%s, want Blocked/Medium", v.Decision, v.Confidence)
+		}
+		if !slices.Contains(codesOf(v), CodeKeyUsageUnobservable) {
+			t.Fatalf("missing %s in %v", CodeKeyUsageUnobservable, codesOf(v))
+		}
+	})
+
+	t.Run("new key only with clean DB window produces High SafeToRevoke", func(t *testing.T) {
+		in := highInput()
+		in.KeyMappingConfigured = true
+		in.Consumers[0].ReferencesNewKey = true
+		v := Evaluate(in)
+		checkInvariants(t, "new key only", v)
+		if v.Decision != DecisionSafeToRevoke || v.Confidence != ConfidenceHigh {
+			t.Fatalf("got %s/%s, want SafeToRevoke/High", v.Decision, v.Confidence)
+		}
+	})
 }

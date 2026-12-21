@@ -8,13 +8,16 @@ const SchemaVersion = "v1"
 // Code is a canonical blocking reason code (ADR-008).
 type Code string
 
-// The eight blocking reason codes, declared in precedence order.
+// The blocking reason codes, declared in precedence order.
 const (
 	CodeOldCredentialActive        Code = "LS-OLD-CREDENTIAL-ACTIVE" //nolint:gosec // reason code identifier, not a credential
 	CodeUnattributedClient         Code = "LS-UNATTRIBUTED-CLIENT"
 	CodeAmbiguousAttribution       Code = "LS-AMBIGUOUS-ATTRIBUTION"
+	CodeOldKeyReferenced           Code = "LS-OLD-KEY-REFERENCED"
+	CodeDualKeyReference           Code = "LS-DUAL-KEY-REFERENCE"
 	CodeConsumerUnrolled           Code = "LS-CONSUMER-UNROLLED"
 	CodeConsumerInferredUnverified Code = "LS-CONSUMER-INFERRED-UNVERIFIED"
+	CodeKeyUsageUnobservable       Code = "LS-KEY-USAGE-UNOBSERVABLE"
 	CodeExternallyManaged          Code = "LS-EXTERNALLY-MANAGED"
 	CodeEvidenceUnavailable        Code = "LS-EVIDENCE-UNAVAILABLE"
 	CodeWindowNotElapsed           Code = "LS-WINDOW-NOT-ELAPSED"
@@ -53,36 +56,57 @@ var reasonCodes = []CodeInfo{
 		NextStep:         "Work out which workload owns each connection, for example by giving each workload its own database user.",
 	},
 	{
-		Code:             CodeConsumerUnrolled,
+		Code:             CodeOldKeyReferenced,
 		Precedence:       4,
+		Summary:          "At least one workload still references the old Secret key.",
+		EvidenceTemplate: "<count> workload(s) still reference the old key: <consumers>.",
+		NextStep:         "Change each listed workload to reference only the new key, redeploy it, then check again.",
+	},
+	{
+		Code:             CodeDualKeyReference,
+		Precedence:       5,
+		Summary:          "At least one workload references both the old and the new Secret key.",
+		EvidenceTemplate: "<count> workload(s) reference both keys: <consumers>.",
+		NextStep:         "Remove the old key reference from each listed workload, redeploy it, then check again.",
+	},
+	{
+		Code:             CodeConsumerUnrolled,
+		Precedence:       6,
 		Summary:          "At least one workload that reads this credential has not picked up the new one.",
 		EvidenceTemplate: "<count> workload(s) have not rolled to the new credential: <consumers>.",
 		NextStep:         "Restart or redeploy the listed workloads so they load the new credential, record the rollout, then check again.",
 	},
 	{
 		Code:             CodeConsumerInferredUnverified,
-		Precedence:       5,
+		Precedence:       7,
 		Summary:          "At least one workload is linked to this credential by inference, not by direct observation.",
 		EvidenceTemplate: "<count> workload(s) are linked by inference only: <consumers>.",
 		NextStep:         "Confirm each listed link by hand or add direct observation, then check again.",
 	},
 	{
+		Code:             CodeKeyUsageUnobservable,
+		Precedence:       8,
+		Summary:          "Which Secret key some workloads use cannot be told, so old key use cannot be ruled out.",
+		EvidenceTemplate: "<count> workload(s) do not show which key they use: <consumers>.",
+		NextStep:         "Reference the new key by name (env secretKeyRef or volume items) instead of the whole Secret, then check again.",
+	},
+	{
 		Code:             CodeExternallyManaged,
-		Precedence:       6,
+		Precedence:       9,
 		Summary:          "Another system manages this credential, so not every consumer can be seen from this cluster.",
 		EvidenceTemplate: "This credential is marked as managed outside this operator.",
 		NextStep:         "Ask the owner of the managing system to confirm that nothing still uses the old credential.",
 	},
 	{
 		Code:             CodeEvidenceUnavailable,
-		Precedence:       7,
+		Precedence:       10,
 		Summary:          "Evidence needed to judge this credential is missing, failed, or incomplete.",
 		EvidenceTemplate: "Missing or incomplete evidence: <detail>",
 		NextStep:         "Fix the problem named in the evidence (for example restore database access or the sampler permission), then check again.",
 	},
 	{
 		Code:             CodeWindowNotElapsed,
-		Precedence:       8,
+		Precedence:       11,
 		Summary:          "The observation window that starts at the rollout has not finished.",
 		EvidenceTemplate: "Observation window: <detail>",
 		NextStep:         "Wait until the window ends, then check again. Do not shorten the window.",

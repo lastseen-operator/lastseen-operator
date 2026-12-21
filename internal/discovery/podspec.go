@@ -36,6 +36,18 @@ type Reference struct {
 	Optional bool // the pod starts even if the Secret or key is missing
 }
 
+// KeyNames holds the non-secret Secret key names of spec.keyMapping. The zero
+// value means no key mapping is configured.
+type KeyNames struct {
+	OldKeyField string
+	NewKeyField string
+}
+
+// Configured reports whether at least one key name is set.
+func (k KeyNames) Configured() bool {
+	return k.OldKeyField != "" || k.NewKeyField != ""
+}
+
 // Match is the result of inspecting one pod spec for one Secret name.
 type Match struct {
 	Matched bool
@@ -47,6 +59,39 @@ type Match struct {
 	// Optional is true when Matched and every reference is optional.
 	Optional bool
 	Refs     []Reference
+
+	// ReferencesOldKey is true when a reference names the old key explicitly.
+	ReferencesOldKey bool
+	// ReferencesNewKey is true when a reference names the new key explicitly.
+	ReferencesNewKey bool
+	// UnobservableKeyUsage is true when which key is used cannot be told from
+	// the pod spec.
+	UnobservableKeyUsage bool
+}
+
+// Classify returns a copy of the match with the key usage flags set.
+func (m Match) Classify(k KeyNames) Match {
+	m.ReferencesOldKey, m.ReferencesNewKey, m.UnobservableKeyUsage = false, false, false
+	if !m.Matched || !k.Configured() {
+		return m
+	}
+	for _, r := range m.Refs {
+		if r.AllKeys {
+			m.UnobservableKeyUsage = true
+			continue
+		}
+		for _, key := range r.Keys {
+			switch {
+			case k.OldKeyField != "" && key == k.OldKeyField:
+				m.ReferencesOldKey = true
+			case k.NewKeyField != "" && key == k.NewKeyField:
+				m.ReferencesNewKey = true
+			case k.OldKeyField == "":
+				m.UnobservableKeyUsage = true
+			}
+		}
+	}
+	return m
 }
 
 // UsesKey reports whether the pod spec can read the given key of the Secret.
