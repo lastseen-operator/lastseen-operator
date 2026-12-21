@@ -1,7 +1,7 @@
 site_name: Lastseen
 site_description: Evidence-gated credential revocation advice for Kubernetes. Advisory only in v0.x.
-site_url: https://lastseen-operator.github.io/lastseen-operator/
-repo_url: https://github.com/lastseen-operator/lastseen-operator
+site_url: https://github.io
+repo_url: https://github.com
 repo_name: lastseen-operator/lastseen-operator
 edit_uri: edit/main/docs/
 docs_dir: docs
@@ -9,7 +9,6 @@ site_dir: site
 
 theme:
   name: material
-  # No external font requests: a security project should not make visitors call Google.
   font: false
   features:
     - navigation.sections
@@ -20,7 +19,6 @@ theme:
     - content.code.copy
     - content.action.edit
 
-# Diataxis navigation. index.md is the site root and is reachable from the logo.
 nav:
   - Quickstart: quickstart.md
   - Concepts:
@@ -34,16 +32,11 @@ nav:
       - ProviderConfig: reference/providerconfig.md
       - CLI: reference/cli.md
   - Security:
-      - Threat model: security/threat-model.md
+      - Threat model: THREAT_MODEL.md
   - Contributing:
       - Overview: contributing/index.md
-      - Community: COMMUNITY.md
-      - Seed issues: issues-seed.md
-      - Launch checklist: LAUNCH.md
-      - Roadmap: https://github.com/lastseen-operator/lastseen-operator/blob/main/ROADMAP.md
+      - Roadmap: https://github.com
 
-# Files in docs/ that must not be published. The blog draft is not ready; the Go
-# test and the benchmark JSON are test fixtures, not pages.
 exclude_docs: |
   *.go
   blog/draft-*.md

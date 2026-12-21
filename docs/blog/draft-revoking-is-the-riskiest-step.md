@@ -188,5 +188,5 @@ make demo
 go-ahead outside the labelled weaknesses, that is a bug, and I would like the seed.
 
 If you rotate PostgreSQL credentials in Kubernetes and have CronJobs or several services
-on one role, a pilot is described in [../design-partners/README.md](../design-partners/README.md).
+on one role, open an issue.
 It starts with a read-only scan and changes nothing.

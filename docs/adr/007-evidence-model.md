@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-05
-- Related: ADR-000, ADR-003, ADR-004, ADR-005, ADR-006, ADR-008
+- Related: ADR-003, ADR-004, ADR-005, ADR-006, ADR-008
 
 ## Context
 Lastseen's cluster-side scanner (`internal/discovery`) finds workloads that reference a Secret in a `PodSpec`, but cannot observe off-cluster clients, direct Kubernetes API readers, or pooled database sessions (`docs/ARCHITECTURE.md`). Provider-side evidence from PostgreSQL (`ProviderConfig.spec.type == "postgresql"`) is required to corroborate whether `spec.target.identity` (the retiring database role) is still in active use.

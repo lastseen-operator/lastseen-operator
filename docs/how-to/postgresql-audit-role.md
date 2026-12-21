@@ -117,4 +117,4 @@ message and the [reason codes](../REASON_CODES.md) say what to fix.
 PostgreSQL reports the sessions that exist at the moment it is asked. Lastseen
 samples them over the observation window, so a connection that opens and closes
 between two samples can be missed. That limit is part of why a `SafeToRevoke`
-verdict is advice, not proof. See the [threat model](../security/threat-model.md).
+verdict is advice, not proof. See the [threat model](../THREAT_MODEL.md).

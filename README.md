@@ -83,11 +83,8 @@ See [ROADMAP.md](ROADMAP.md) for milestone targets (v0.1 through v1beta1) and ex
 - **Architecture & ADRs:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/adr/README.md](docs/adr/README.md)
 - **Threat model:** [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)
 - **Reason codes & runbook:** [docs/REASON_CODES.md](docs/REASON_CODES.md), [docs/RUNBOOK.md](docs/RUNBOOK.md)
-- **Community & Discussions:** [docs/COMMUNITY.md](docs/COMMUNITY.md)
-- **Adopters:** [ADOPTERS.md](ADOPTERS.md)
 - **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md) (Conventional Commits + DCO `git commit -s`)
 - **Security policy:** [SECURITY.md](SECURITY.md)
-- **Governance:** [GOVERNANCE.md](GOVERNANCE.md)
 
 ## Development
 

@@ -1,48 +1,48 @@
 # Roadmap
 
-This document outlines the planned milestones for `lastseen-operator`.
+> Dates are targets, not commitments. One maintainer works on this project.
 
-> **Dates are targets, not commitments.** Priorities and timelines adjust based on security reviews, benchmark findings, and community feedback. Any CRD schema change or lifting of the v0.x advisory-only invariant requires an accepted ADR in [docs/adr/](docs/adr/README.md) first.
+## Product contract
+
+Lastseen is advisory only. It reports whether the evidence shows anything still using an old credential. It does not revoke, delete, alter or rotate credentials, and it does not edit workloads or Secrets. There is no revocation milestone, with or without approval.
+
+The `Revocable` and `Revoked` phases remain in `v1alpha1` as reserved, unreachable values. Removing them is a schema change that needs an ADR.
 
 ## Milestones
 
-### v0.1 — Advisory Foundation (Target: Q1 2027)
+### v0.1: Advisory foundation (Q1 2027)
 
-- Read-only Kubernetes consumer discovery across 6 workload kinds (`Deployment`, `StatefulSet`, `DaemonSet`, `Job`, `CronJob`, `Pod`) via pod templates only.
-- Rollout verification (`rolledToNewCredential`) and observation window tracking (`minObservationWindow`, `scheduleSlackPercent`).
-- Fail-closed `Blocked` / `SafeToRevoke` verdict engine with confidence tiers (`High`, `Medium`, `Low`), fixed-template reason codes, and versioned output schema.
-- Prometheus metrics, `kstatus`-compatible conditions, and shadow-mode reporting (`--shadow-mode=true` by default).
-- Read-only `kubectl-lastseen` CLI (`scan`, `report`, `version`).
-- Admission-validated `v1alpha1` CRDs (`CredentialRotation`, `ProviderConfig`), Helm chart, and reproducible Kind quickstart.
+- Consumer discovery from pod templates, rollout checks and observation windows.
+- Fail-closed verdicts with confidence tiers and reason codes.
+- End-to-end `spec.keyMapping` enforcement.
+- Read-only `kubectl-lastseen` CLI, Helm chart and Kind quickstart.
 
-### v0.2 — PostgreSQL Evidence Adapter & Falsification Benchmark (Target: Q1 2027)
+### v0.2: PostgreSQL evidence (Q1 2027)
 
-- Read-only PostgreSQL `pg_stat_activity` evidence adapter enforcing TLS (`require`, `verify-ca`, `verify-full`), read-only transactions, and statement timeouts.
-- Fail-closed `pg_read_all_stats` membership preflight check (`PreflightOK: false` -> `Blocked`).
-- `SIGKILL`-durable sampling with inter-sample gap detection (`maxSampleGap = 2 * sampleInterval`) so controller restarts never treat unobserved time as idle.
-- Published falsification benchmark (`make bench`) documenting both passing scenarios and known blind spots.
+- Read-only `pg_stat_activity` adapter with TLS and a `pg_read_all_stats` preflight.
+- Sampling gap detection across restarts and outages.
+- Published falsification benchmark, including known false-safe cases.
 
-### v0.3 — Approval-Gated Revocation for PostgreSQL (Target: Q2 2027)
+### v0.3: Fewer false go-aheads (Q2 2027)
 
-- Explicit human or policy-based approval workflow gated behind a new ADR.
-- Controlled lifting of the v0.x unreachable-phase guard (`Revocable` and `Revoked`) **only** when approval policy is explicitly enabled and satisfied; advisory-only remains the default mode.
-- Strict separation between read-only audit credentials and revocation credentials.
+- Block on any open session of the old role, however long it has been idle, as ADR-007 specifies. Exit criterion: zero false-safe results in the stale idle benchmark variant.
+- Evaluate a second evidence source for connections shorter than the sampling interval.
+- External review of the threat model.
 
-### v0.4 — Multi-Provider Expansion (Target: Q3 2027)
+### v0.4: Second provider (Q3 2027)
 
-- Read-only AWS IAM provider adapter (`GetAccessKeyLastUsed` / CloudTrail evidence).
-- First community-contributed provider adapter built against the provider interface ([docs/WRITING_A_PROVIDER.md](docs/WRITING_A_PROVIDER.md), [ADR-004](docs/adr/004-provider-adapter-interface.md)).
+- Read-only AWS IAM adapter, with its delay and coverage limits documented.
 
-### v1beta1 — API Graduation (Target: Q4 2027)
+### v1beta1: API graduation (Q4 2027)
 
-- Graduate `CredentialRotation` and `ProviderConfig` from `v1alpha1` to `v1beta1` with a tested conversion and migration path.
-- Gated on published benchmark results, external security review, and production feedback from design partners.
+- Tested conversion and migration from `v1alpha1`, gated on benchmark results and external review.
 
-## Explicit Non-Goals
+## Non-goals
 
-Lastseen will **never**:
+- Revoking or rotating credentials.
+- Replacing a secret manager or rotation engine.
+- Editing application workloads or Secrets.
+- Storing or emitting secret values.
+- Treating missing or incomplete evidence as non-use.
 
-- **Store or emit secret values:** No credential material will ever appear in CRD specs, status fields, logs, Kubernetes Events, error messages, metrics, notifications, or documentation.
-- **Replace secret managers or rotation engines:** Lastseen is not a replacement for HashiCorp Vault, External Secrets Operator, AWS Secrets Manager, or cert-manager. It complements them by gating the revocation step with usage evidence.
-- **Guess on missing evidence:** Missing, failed, throttled, or incomplete evidence will always fail closed (`Blocked`), never silently default to `SafeToRevoke`.
-- **Mutate application workloads or application Secrets:** Discovering consumers and reading usage evidence will remain strictly read-only.
+Changes to the CRD schema or to this contract need an ADR first. See [docs/adr](docs/adr/README.md).

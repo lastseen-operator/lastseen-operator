@@ -16,7 +16,7 @@ read it. Field-level details are in the
 
 !!! note "What `SafeToRevoke` does not mean"
     It does not mean the credential is unused. It means Lastseen found no use with
-    the evidence it had. Read the [threat model](../security/threat-model.md) for
+    the evidence it had. Read the [threat model](../THREAT_MODEL.md) for
     what Lastseen cannot see, and the [benchmark results](../benchmarks/RESULTS.md)
     for cases where it is known to be wrong.
 
