@@ -577,4 +577,163 @@ var _ = Describe("CredentialRotation reconcile pipeline (Day 5A)", func() {
 			Expect(prov.Output()).NotTo(ContainSubstring(day5aCanaryDSN))
 		})
 	})
+
+	Context("when spec.keyMapping is configured", func() {
+		It("blocks a rolled Deployment referencing oldKeyField, allows after migration to newKeyField, and reverts if oldKeyField reappears", func() {
+			ns := day5aNewNamespace()
+			pcName := day5aNewProviderConfig([]string{ns}, true)
+
+			r := newReconciler(day5aHealthy(), false)
+
+			dist := clock.Now()
+			cr := &securityv1alpha1.CredentialRotation{
+				ObjectMeta: metav1.ObjectMeta{GenerateName: "rot-", Namespace: ns},
+				Spec: securityv1alpha1.CredentialRotationSpec{
+					TargetSecretRef: securityv1alpha1.SecretNameRef{Name: day5aTargetSecret},
+					KeyMapping: &securityv1alpha1.KeyMapping{
+						OldKeyField: "OLD_PASSWORD",
+						NewKeyField: "NEW_PASSWORD",
+					},
+					ProviderRef:      securityv1alpha1.ProviderRef{Name: pcName},
+					Target:           securityv1alpha1.Target{Identity: day5aIdentity},
+					RevocationPolicy: &securityv1alpha1.RevocationPolicy{MinObservationWindow: day5aWindow},
+					DistributedAt:    &metav1.Time{Time: dist},
+				},
+			}
+			Expect(k8sClient.Create(ctx, cr)).To(Succeed())
+
+			depName := "api-key-mapped"
+			dep := &appsv1.Deployment{
+				ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: depName},
+				Spec: appsv1.DeploymentSpec{
+					Replicas: day5aPtr(int32(1)),
+					Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": depName}},
+					Template: corev1.PodTemplateSpec{
+						ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": depName}},
+						Spec: corev1.PodSpec{Containers: []corev1.Container{{
+							Name:  "app",
+							Image: day5aImage,
+							Env: []corev1.EnvVar{{
+								Name: "DB_PASS",
+								ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+									LocalObjectReference: corev1.LocalObjectReference{Name: day5aTargetSecret},
+									Key:                  "OLD_PASSWORD",
+								}},
+							}},
+						}}},
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, dep)).To(Succeed())
+
+			rs := &appsv1.ReplicaSet{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: depName + "-rs1", Namespace: ns, Labels: map[string]string{"app": depName},
+					OwnerReferences: []metav1.OwnerReference{{
+						APIVersion: "apps/v1", Kind: "Deployment", Name: dep.Name, UID: dep.UID, Controller: day5aPtr(true),
+					}},
+				},
+				Spec: appsv1.ReplicaSetSpec{
+					Replicas: day5aPtr(int32(1)),
+					Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": depName}},
+					Template: dep.Spec.Template,
+				},
+			}
+			Expect(k8sClient.Create(ctx, rs)).To(Succeed())
+
+			clock.Advance(time.Minute)
+			pod := &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: ns,
+					Name:      depName + "-pod-1",
+					Labels:    map[string]string{"app": depName},
+					OwnerReferences: []metav1.OwnerReference{{
+						APIVersion: "apps/v1", Kind: "ReplicaSet", Name: rs.Name, UID: rs.UID, Controller: day5aPtr(true),
+					}},
+				},
+				Spec: dep.Spec.Template.Spec,
+			}
+			Expect(k8sClient.Create(ctx, pod)).To(Succeed())
+			nowPod := metav1.NewTime(clock.Now())
+			pod.Status = corev1.PodStatus{
+				Phase:      corev1.PodRunning,
+				PodIP:      day5aPodIP,
+				PodIPs:     []corev1.PodIP{{IP: day5aPodIP}},
+				StartTime:  &nowPod,
+				Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}},
+				ContainerStatuses: []corev1.ContainerStatus{{
+					Name: "app", Image: day5aImage, Ready: true,
+					State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: nowPod}},
+				}},
+			}
+			Expect(k8sClient.Status().Update(ctx, pod)).To(Succeed())
+
+			dep.Status = appsv1.DeploymentStatus{
+				ObservedGeneration: dep.Generation,
+				Replicas:           1,
+				UpdatedReplicas:    1,
+				ReadyReplicas:      1,
+				AvailableReplicas:  1,
+			}
+			Expect(k8sClient.Status().Update(ctx, dep)).To(Succeed())
+
+			day5aReconcile(r, cr)
+			got := day5aFetch(cr)
+			Expect(got.Status.GateVerdict.Decision).To(Equal(day5aBlocked))
+			Expect(day5aReasonCodes(got)).To(ContainElement("OldKeyReferenced"))
+
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(dep), dep)).To(Succeed())
+			dep.Spec.Template.Spec.Containers[0].Env[0].ValueFrom.SecretKeyRef.Key = "NEW_PASSWORD"
+			Expect(k8sClient.Update(ctx, dep)).To(Succeed())
+			dep.Status.ObservedGeneration = dep.Generation
+			Expect(k8sClient.Status().Update(ctx, dep)).To(Succeed())
+
+			Expect(k8sClient.Delete(ctx, pod)).To(Succeed())
+			clock.Advance(time.Minute)
+			pod2 := &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: ns,
+					Name:      depName + "-pod-2",
+					Labels:    map[string]string{"app": depName},
+					OwnerReferences: []metav1.OwnerReference{{
+						APIVersion: "apps/v1", Kind: "ReplicaSet", Name: rs.Name, UID: rs.UID, Controller: day5aPtr(true),
+					}},
+				},
+				Spec: dep.Spec.Template.Spec,
+			}
+			Expect(k8sClient.Create(ctx, pod2)).To(Succeed())
+			nowPod2 := metav1.NewTime(clock.Now())
+			pod2.Status = corev1.PodStatus{
+				Phase:      corev1.PodRunning,
+				PodIP:      day5aPodIP,
+				PodIPs:     []corev1.PodIP{{IP: day5aPodIP}},
+				StartTime:  &nowPod2,
+				Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}},
+				ContainerStatuses: []corev1.ContainerStatus{{
+					Name: "app", Image: day5aImage, Ready: true,
+					State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: nowPod2}},
+				}},
+			}
+			Expect(k8sClient.Status().Update(ctx, pod2)).To(Succeed())
+
+			day5aReconcile(r, cr)
+			for step := 0; step < 60; step++ {
+				clock.Advance(15 * time.Second)
+				day5aReconcile(r, cr)
+			}
+			got = day5aFetch(cr)
+			Expect(got.Status.GateVerdict.Decision).To(Equal(day5aSafe))
+
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(dep), dep)).To(Succeed())
+			dep.Spec.Template.Spec.Containers[0].Env[0].ValueFrom.SecretKeyRef.Key = "OLD_PASSWORD"
+			Expect(k8sClient.Update(ctx, dep)).To(Succeed())
+			dep.Status.ObservedGeneration = dep.Generation
+			Expect(k8sClient.Status().Update(ctx, dep)).To(Succeed())
+
+			day5aReconcile(r, cr)
+			got = day5aFetch(cr)
+			Expect(got.Status.GateVerdict.Decision).To(Equal(day5aBlocked))
+			Expect(day5aReasonCodes(got)).To(ContainElement("OldKeyReferenced"))
+		})
+	})
 })

@@ -309,3 +309,48 @@ func TestInspectionIsDeterministic(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchClassify(t *testing.T) {
+	keys := KeyNames{OldKeyField: "OLD_PASSWORD", NewKeyField: "NEW_PASSWORD"}
+
+	t.Run("exact old key reference sets ReferencesOldKey", func(t *testing.T) {
+		spec := corev1.PodSpec{Containers: []corev1.Container{
+			app([]corev1.EnvVar{secretKeyEnv("PW", secret, "OLD_PASSWORD", nil)}, nil),
+		}}
+		got := InspectPodSpec(&spec, secret).Classify(keys)
+		if !got.ReferencesOldKey || got.ReferencesNewKey || got.UnobservableKeyUsage {
+			t.Fatalf("unexpected flags: %+v", got)
+		}
+	})
+
+	t.Run("exact new key reference sets ReferencesNewKey only", func(t *testing.T) {
+		spec := corev1.PodSpec{Containers: []corev1.Container{
+			app([]corev1.EnvVar{secretKeyEnv("PW", secret, "NEW_PASSWORD", nil)}, nil),
+		}}
+		got := InspectPodSpec(&spec, secret).Classify(keys)
+		if got.ReferencesOldKey || !got.ReferencesNewKey || got.UnobservableKeyUsage {
+			t.Fatalf("unexpected flags: %+v", got)
+		}
+	})
+
+	t.Run("envFrom sets UnobservableKeyUsage", func(t *testing.T) {
+		spec := corev1.PodSpec{Containers: []corev1.Container{
+			app(nil, []corev1.EnvFromSource{envFromSecret(secret, nil)}),
+		}}
+		got := InspectPodSpec(&spec, secret).Classify(keys)
+		if got.ReferencesOldKey || got.ReferencesNewKey || !got.UnobservableKeyUsage {
+			t.Fatalf("unexpected flags: %+v", got)
+		}
+	})
+
+	t.Run("new-key-only mapping treats unknown key as UnobservableKeyUsage", func(t *testing.T) {
+		newOnly := KeyNames{NewKeyField: "NEW_PASSWORD"}
+		spec := corev1.PodSpec{Containers: []corev1.Container{
+			app([]corev1.EnvVar{secretKeyEnv("PW", secret, "LEGACY_KEY", nil)}, nil),
+		}}
+		got := InspectPodSpec(&spec, secret).Classify(newOnly)
+		if !got.UnobservableKeyUsage || got.ReferencesNewKey {
+			t.Fatalf("unexpected flags: %+v", got)
+		}
+	})
+}
