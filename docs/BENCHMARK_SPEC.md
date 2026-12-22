@@ -1,6 +1,6 @@
 # Benchmark specification
 
-This page defines how to measure whether lastseen-operator ever says `SafeToRevoke` when it should not. No benchmark has been run yet. This is the specification the first one must follow.
+This page defines how to measure whether lastseen-operator ever says `SafeToRevoke` when it should not. Latest reproducible run results are published in [docs/benchmarks/RESULTS.md](benchmarks/RESULTS.md) via `GOFLAGS=-p=1 make bench`.
 
 ## The measure: false-safe
 
