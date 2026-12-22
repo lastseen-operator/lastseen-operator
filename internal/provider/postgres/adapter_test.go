@@ -307,15 +307,15 @@ func TestSampleSessionsHostNetworkOrCollidedIPIsAmbiguous(t *testing.T) {
 	}
 }
 
-func TestSampleSessionsOldIdleSessionIsNotCounted(t *testing.T) {
+func TestSampleSessionsOldIdleSessionBlocksRevocation(t *testing.T) {
 	db := healthyDB()
 	db.rows = []fakeRow{{user: sp(testIdentity), state: sp("idle"), started: tp(testNow.Add(-48 * time.Hour))}}
 	got, err := newTestAdapter(t, db).SampleSessions(context.Background(), testIdentity, time.Hour, testNow, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ActiveOldSessions != 0 || !got.CoverageComplete {
-		t.Fatalf("got %+v", got)
+	if got.ActiveOldSessions != 1 || !got.CoverageComplete {
+		t.Fatalf("stale idle session must block revocation, got %+v", got)
 	}
 }
 

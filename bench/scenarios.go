@@ -261,7 +261,6 @@ func idleConnection() Family {
 			s.Sessions = idle(-s.Window-between(r, time.Minute, time.Hour), between(r, time.Minute, s.Window))
 		}},
 		{"stale-idle-then-resumes", func(r *rand.Rand, s *Scenario) {
-			s.KnownWeakness = WeaknessStaleIdle
 			at := s.Window + between(r, 30*time.Second, s.Window/2+31*time.Second)
 			s.Sessions = idle(-s.Window-between(r, time.Minute, time.Hour), far, Span{at, at + time.Minute})
 		}},

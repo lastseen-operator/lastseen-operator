@@ -333,14 +333,15 @@ func (a *Adapter) collect(
 		}
 		recent := latestWithin(now, window, started, xact)
 		idle := *state == "idle"
-		if idle && recent == nil {
-			continue
-		}
 		snap.stats.ActiveOldSessions++
 
 		cand := now
 		if idle {
-			cand = *recent
+			if recent != nil {
+				cand = *recent
+			} else if !started.After(now) {
+				cand = *started
+			}
 		}
 		if snap.lastUsed == nil || cand.After(*snap.lastUsed) {
 			c := cand
