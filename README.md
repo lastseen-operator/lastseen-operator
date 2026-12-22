@@ -9,7 +9,8 @@
 
 ## Quickstart & Terminal Demo
 
-[![Watch 60s Terminal Demo](https://shields.io)](https://asciinema.org/a/f3kAQsd51kzGtBGN)
+[![Watch 60s Terminal Demo](https://img.shields.io/badge/Terminal_Demo-Watch_on_Asciinema_(60s)-EA5455?style=for-the-badge&logo=asciinema&logoColor=white)](https://asciinema.org/a/f3kAQsd51kzGtBGN)
+
 
 
 Run the 10-minute Kind quickstart (continuously tested in CI via `make quickstart-test`): see [docs/quickstart.md](docs/quickstart.md).
