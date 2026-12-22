@@ -5,13 +5,11 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Go Version](https://img.shields.io/badge/Go-1.26.12-00ADD8.svg)](go.mod)
 
-*Note: The OpenSSF Scorecard badge populates only after `scorecard.yml` has run once on `main`.*
-
 **Lastseen** is an evidence-gated, advisory-only Kubernetes operator and read-only `kubectl` plugin (`kubectl-lastseen`) that prevents the 3 AM CronJob credential-rotation outage: when an application Deployment rolls cleanly to a new Secret and dashboards stay green, revoking the old database credential silently breaks forgotten batch jobs or leftover workloads hours later. Lastseen combines read-only Kubernetes pod-template discovery across six workload kinds with read-only provider usage evidence (such as PostgreSQL `pg_stat_activity` sampling) to emit a fail-closed `Blocked` or `SafeToRevoke` advisory verdict on a `CredentialRotation` object before anything is retired. In v0.x, Lastseen never revokes, deletes, or alters a provider credential, and never mutates your workloads or Secrets.
 
 ## Quickstart & Terminal Demo
 
-[![asciicast](https://asciinema.org/a/f3kAQsd51kzGtBGN.svg)](https://asciinema.org/a/f3kAQsd51kzGtBGN)
+[![Watch 60s Terminal Demo](https://shields.io)](https://asciinema.org/a/f3kAQsd51kzGtBGN)
 
 
 Run the 10-minute Kind quickstart (continuously tested in CI via `make quickstart-test`): see [docs/quickstart.md](docs/quickstart.md).
