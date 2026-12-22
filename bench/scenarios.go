@@ -31,11 +31,13 @@ type Scenario struct {
 	Slack      int           // spec.revocationPolicy.scheduleSlackPercent
 	CronPeriod time.Duration // zero means the namespace has no CronJob
 
-	Sessions []Session
-	Runs     []Span // CronJob pod lifetimes
-	StuckPod bool   // the first CronJob pod predates distribution and never exits
-	Down     []Span // controller process is dead
-	Outage   []Span // provider sampling fails
+	Sessions           []Session
+	Runs               []Span // CronJob pod lifetimes
+	StuckPod           bool   // the first CronJob pod predates distribution and never exits
+	NilStartTimePod    bool   // API Pod exists in Pending/Running with nil Status.StartTime
+	OldKeyAfterRestart bool   // API Deployment/Pod restarted after distribution but still references oldKeyField
+	Down               []Span // controller process is dead
+	Outage             []Span // provider sampling fails
 
 	// Safe is true when old-credential use ends for good.
 	Safe bool

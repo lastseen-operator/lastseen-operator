@@ -25,16 +25,18 @@ const (
 	crName     = "rotation"
 )
 
-func podSpec() corev1.PodSpec {
+func podSpecWithKey(key string) corev1.PodSpec {
 	return corev1.PodSpec{Containers: []corev1.Container{{
 		Name: "app", Image: "bench",
 		Env: []corev1.EnvVar{{Name: "DB_PASSWORD", ValueFrom: &corev1.EnvVarSource{
 			SecretKeyRef: &corev1.SecretKeySelector{
-				LocalObjectReference: corev1.LocalObjectReference{Name: secretName}, Key: "password",
+				LocalObjectReference: corev1.LocalObjectReference{Name: secretName}, Key: key,
 			},
 		}}},
 	}}}
 }
+
+func podSpec() corev1.PodSpec { return podSpecWithKey("password") }
 
 func owner(apiVersion, kind, name string) []metav1.OwnerReference {
 	yes := true
@@ -71,10 +73,20 @@ func newCluster(s *Scenario, t0 time.Time) (client.Client, error) {
 	}
 	one := int32(1)
 	distributed := metav1.NewTime(t0)
+	apiKey := "password"
+	var keyMapping *securityv1alpha1.KeyMapping
+	if s.OldKeyAfterRestart {
+		apiKey = "password-old"
+		keyMapping = &securityv1alpha1.KeyMapping{
+			OldKeyField: "password-old",
+			NewKeyField: "password-new",
+		}
+	}
 	rotation := &securityv1alpha1.CredentialRotation{
 		ObjectMeta: metav1.ObjectMeta{Name: crName, Namespace: namespace, Generation: 1},
 		Spec: securityv1alpha1.CredentialRotationSpec{
 			TargetSecretRef: securityv1alpha1.SecretNameRef{Name: secretName},
+			KeyMapping:      keyMapping,
 			ProviderRef:     securityv1alpha1.ProviderRef{Name: "pg"},
 			Target:          securityv1alpha1.Target{Identity: identity},
 			DistributedAt:   &distributed,
@@ -91,15 +103,22 @@ func newCluster(s *Scenario, t0 time.Time) (client.Client, error) {
 			Type: "Ready", Status: metav1.ConditionTrue, Reason: "Validated", LastTransitionTime: distributed,
 		}}},
 	}
+	apiPod := runningPod("api-pod", "10.1.0.11", t0.Add(time.Second), owner("apps/v1", "ReplicaSet", "api-rs"))
+	apiPod.Spec = podSpecWithKey(apiKey)
+	if s.NilStartTimePod {
+		apiPod.Status.Phase = corev1.PodPending
+		apiPod.Status.StartTime = nil
+		apiPod.Status.ContainerStatuses = nil
+	}
 	objs := []client.Object{
 		rotation, provider,
 		&appsv1.Deployment{
 			ObjectMeta: objectMeta("api", nil),
-			Spec:       appsv1.DeploymentSpec{Replicas: &one, Template: corev1.PodTemplateSpec{Spec: podSpec()}},
+			Spec:       appsv1.DeploymentSpec{Replicas: &one, Template: corev1.PodTemplateSpec{Spec: podSpecWithKey(apiKey)}},
 			Status:     appsv1.DeploymentStatus{UpdatedReplicas: 1, ReadyReplicas: 1, AvailableReplicas: 1},
 		},
 		&appsv1.ReplicaSet{ObjectMeta: objectMeta("api-rs", owner("apps/v1", "Deployment", "api"))},
-		runningPod("api-pod", "10.1.0.11", t0.Add(time.Second), owner("apps/v1", "ReplicaSet", "api-rs")),
+		apiPod,
 	}
 	if s.CronPeriod > 0 {
 		objs = append(objs, &batchv1.CronJob{

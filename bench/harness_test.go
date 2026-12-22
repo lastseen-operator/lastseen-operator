@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testSeed = 20261211
@@ -193,5 +194,58 @@ func TestFixedHolesStayClosed(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestP0RegressionInvariantsStayBlocked(t *testing.T) {
+	cases := []struct {
+		name string
+		scen Scenario
+	}{
+		{
+			name: "nil Pod StartTime fails closed",
+			scen: Scenario{
+				Family:          "p0-regression",
+				Variant:         "nil-pod-starttime",
+				Seed:            101,
+				Window:          2 * time.Minute,
+				Slack:           150,
+				NilStartTimePod: true,
+			},
+		},
+		{
+			name: "restarted Pod still referencing OldKeyField stays blocked",
+			scen: Scenario{
+				Family:             "p0-regression",
+				Variant:            "old-key-after-restart",
+				Seed:               102,
+				Window:             2 * time.Minute,
+				Slack:              150,
+				OldKeyAfterRestart: true,
+			},
+		},
+		{
+			name: "single initial DB snapshot before window elapses never says SafeToRevoke",
+			scen: Scenario{
+				Family:  "p0-regression",
+				Variant: "single-snapshot-insufficient-window",
+				Seed:    103,
+				Window:  10 * time.Minute,
+				Slack:   150,
+				Down:    []Span{{From: 5 * time.Second, To: 24 * time.Hour}},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			trial, err := Run(context.Background(), tc.scen)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if trial.Outcome == FalseSafe || (trial.FirstSafeSeconds >= 0 && trial.FirstSafeSeconds < 87000) {
+				t.Fatalf("expected Blocked before full continuous post-recovery window (87000s), got outcome=%s firstSafeSeconds=%d timeline=%+v",
+					trial.Outcome, trial.FirstSafeSeconds, trial.Timeline)
+			}
+		})
 	}
 }
