@@ -3,7 +3,7 @@
 [![CI](https://github.com/lastseen-operator/lastseen-operator/actions/workflows/ci.yml/badge.svg)](https://github.com/lastseen-operator/lastseen-operator/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/lastseen-operator/lastseen-operator/badge)](https://scorecard.dev/viewer/?uri=github.com/lastseen-operator/lastseen-operator)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-[![Go Version](https://img.shields.io/badge/Go-1.26.11-00ADD8.svg)](go.mod)
+[![Go Version](https://img.shields.io/badge/Go-1.26.12-00ADD8.svg)](go.mod)
 
 *Note: The OpenSSF Scorecard badge populates only after `scorecard.yml` has run once on `main`.*
 
