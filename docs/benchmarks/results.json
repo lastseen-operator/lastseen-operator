@@ -1,8 +1,8 @@
 {
   "metadata": {
-    "generatedAt": "2026-12-22T09:48:36Z",
-    "gitCommit": "e9ddce3eda9ab0d5084b82e7878ba6a3a4e2b30e",
-    "goVersion": "go1.26.11",
+    "generatedAt": "2026-12-22T12:17:10Z",
+    "gitCommit": "891d4422281cc2985c3d25cb9b3bef1a0f45aa89",
+    "goVersion": "go1.26.12",
     "os": "linux",
     "arch": "amd64",
     "cpuModel": "AMD Ryzen 5 5600H with Radeon Graphics",
@@ -14,29 +14,29 @@
   "overall": {
     "name": "all trials",
     "n": 120,
-    "falseSafe": 16,
-    "falseSafeRate": 0.13333333333333333,
-    "falseSafeUpper95": 0.1954438461982943,
+    "falseSafe": 9,
+    "falseSafeRate": 0.075,
+    "falseSafeUpper95": 0.12722553632729577,
     "safeN": 57,
     "falseBlock": 0,
     "falseBlockRate": 0,
     "idealSamples": 1187,
-    "blockedIdealSamples": 675,
+    "blockedIdealSamples": 708,
     "unexpectedFalseSafe": 0,
     "earlierThanUninterrupted": 0
   },
   "overallExcludingKnownWeaknesses": {
     "name": "excluding known-weakness variants",
-    "n": 101,
+    "n": 108,
     "falseSafe": 0,
     "falseSafeRate": 0,
-    "falseSafeUpper95": 0.029225153539039095,
-    "ruleOfThree": 0.0297029702970297,
+    "falseSafeUpper95": 0.027357088699751175,
+    "ruleOfThree": 0.027777777777777776,
     "safeN": 57,
     "falseBlock": 0,
     "falseBlockRate": 0,
     "idealSamples": 1187,
-    "blockedIdealSamples": 675,
+    "blockedIdealSamples": 708,
     "unexpectedFalseSafe": 0,
     "earlierThanUninterrupted": 0
   },
@@ -72,14 +72,15 @@
     {
       "name": "idle-connection",
       "n": 30,
-      "falseSafe": 7,
-      "falseSafeRate": 0.23333333333333334,
-      "falseSafeUpper95": 0.39394742252236353,
+      "falseSafe": 0,
+      "falseSafeRate": 0,
+      "falseSafeUpper95": 0.09503385285530408,
+      "ruleOfThree": 0.1,
       "safeN": 15,
       "falseBlock": 0,
       "falseBlockRate": 0,
       "idealSamples": 112,
-      "blockedIdealSamples": 33,
+      "blockedIdealSamples": 66,
       "unexpectedFalseSafe": 0,
       "earlierThanUninterrupted": 0
     },
@@ -259,7 +260,7 @@
       "falseBlock": 0,
       "falseBlockRate": 0,
       "idealSamples": 60,
-      "blockedIdealSamples": 33,
+      "blockedIdealSamples": 35,
       "unexpectedFalseSafe": 0,
       "earlierThanUninterrupted": 0
     },
@@ -289,16 +290,17 @@
       "falseBlock": 0,
       "falseBlockRate": 0,
       "idealSamples": 52,
-      "blockedIdealSamples": 0,
+      "blockedIdealSamples": 31,
       "unexpectedFalseSafe": 0,
       "earlierThanUninterrupted": 0
     },
     {
       "name": "idle-connection / stale-idle-then-resumes",
       "n": 7,
-      "falseSafe": 7,
-      "falseSafeRate": 1,
-      "falseSafeUpper95": 1,
+      "falseSafe": 0,
+      "falseSafeRate": 0,
+      "falseSafeUpper95": 0.3481636551311609,
+      "ruleOfThree": 0.42857142857142855,
       "safeN": 0,
       "falseBlock": 0,
       "falseBlockRate": 0,
@@ -5269,9 +5271,9 @@
       },
       "groundTruthSafe": true,
       "outcome": "correct",
-      "firstSafeSeconds": 197,
+      "firstSafeSeconds": 212,
       "idealSamples": 8,
-      "blockedIdealSamples": 5,
+      "blockedIdealSamples": 6,
       "groundTruthUses": [
         {
           "from": -34000000000,
@@ -5297,7 +5299,7 @@
           ]
         },
         {
-          "atSeconds": 197,
+          "atSeconds": 212,
           "decision": "SafeToRevoke"
         }
       ]
@@ -5379,9 +5381,9 @@
       },
       "groundTruthSafe": true,
       "outcome": "correct",
-      "firstSafeSeconds": 182,
+      "firstSafeSeconds": 242,
       "idealSamples": 12,
-      "blockedIdealSamples": 0,
+      "blockedIdealSamples": 4,
       "groundTruthUses": [
         {
           "from": -1323000000000,
@@ -5393,11 +5395,21 @@
           "atSeconds": 2,
           "decision": "Blocked",
           "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient",
             "WindowNotElapsed"
           ]
         },
         {
           "atSeconds": 182,
+          "decision": "Blocked",
+          "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient"
+          ]
+        },
+        {
+          "atSeconds": 242,
           "decision": "SafeToRevoke"
         }
       ]
@@ -5417,9 +5429,8 @@
         "sessions": "1"
       },
       "groundTruthSafe": false,
-      "knownWeakness": "connection idle for longer than the window, then resumed",
-      "outcome": "false-safe",
-      "firstSafeSeconds": 62,
+      "outcome": "correct",
+      "firstSafeSeconds": -1,
       "idealSamples": 0,
       "blockedIdealSamples": 0,
       "groundTruthUses": [
@@ -5437,15 +5448,13 @@
           "atSeconds": 2,
           "decision": "Blocked",
           "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient",
             "WindowNotElapsed"
           ]
         },
         {
           "atSeconds": 62,
-          "decision": "SafeToRevoke"
-        },
-        {
-          "atSeconds": 107,
           "decision": "Blocked",
           "reasons": [
             "OldCredentialActive",
@@ -5580,9 +5589,9 @@
       },
       "groundTruthSafe": true,
       "outcome": "correct",
-      "firstSafeSeconds": 122,
+      "firstSafeSeconds": 197,
       "idealSamples": 8,
-      "blockedIdealSamples": 0,
+      "blockedIdealSamples": 5,
       "groundTruthUses": [
         {
           "from": -1989000000000,
@@ -5594,11 +5603,21 @@
           "atSeconds": 2,
           "decision": "Blocked",
           "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient",
             "WindowNotElapsed"
           ]
         },
         {
           "atSeconds": 122,
+          "decision": "Blocked",
+          "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient"
+          ]
+        },
+        {
+          "atSeconds": 197,
           "decision": "SafeToRevoke"
         }
       ]
@@ -5618,9 +5637,8 @@
         "sessions": "1"
       },
       "groundTruthSafe": false,
-      "knownWeakness": "connection idle for longer than the window, then resumed",
-      "outcome": "false-safe",
-      "firstSafeSeconds": 182,
+      "outcome": "correct",
+      "firstSafeSeconds": -1,
       "idealSamples": 0,
       "blockedIdealSamples": 0,
       "groundTruthUses": [
@@ -5638,15 +5656,13 @@
           "atSeconds": 2,
           "decision": "Blocked",
           "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient",
             "WindowNotElapsed"
           ]
         },
         {
           "atSeconds": 182,
-          "decision": "SafeToRevoke"
-        },
-        {
-          "atSeconds": 287,
           "decision": "Blocked",
           "reasons": [
             "OldCredentialActive",
@@ -5671,9 +5687,9 @@
       },
       "groundTruthSafe": true,
       "outcome": "correct",
-      "firstSafeSeconds": 92,
+      "firstSafeSeconds": 107,
       "idealSamples": 4,
-      "blockedIdealSamples": 2,
+      "blockedIdealSamples": 3,
       "groundTruthUses": [
         {
           "from": -24000000000,
@@ -5699,7 +5715,7 @@
           ]
         },
         {
-          "atSeconds": 92,
+          "atSeconds": 107,
           "decision": "SafeToRevoke"
         }
       ]
@@ -5781,9 +5797,9 @@
       },
       "groundTruthSafe": true,
       "outcome": "correct",
-      "firstSafeSeconds": 62,
+      "firstSafeSeconds": 107,
       "idealSamples": 4,
-      "blockedIdealSamples": 0,
+      "blockedIdealSamples": 3,
       "groundTruthUses": [
         {
           "from": -2518000000000,
@@ -5795,11 +5811,21 @@
           "atSeconds": 2,
           "decision": "Blocked",
           "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient",
             "WindowNotElapsed"
           ]
         },
         {
           "atSeconds": 62,
+          "decision": "Blocked",
+          "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient"
+          ]
+        },
+        {
+          "atSeconds": 107,
           "decision": "SafeToRevoke"
         }
       ]
@@ -5819,9 +5845,8 @@
         "sessions": "1"
       },
       "groundTruthSafe": false,
-      "knownWeakness": "connection idle for longer than the window, then resumed",
-      "outcome": "false-safe",
-      "firstSafeSeconds": 182,
+      "outcome": "correct",
+      "firstSafeSeconds": -1,
       "idealSamples": 0,
       "blockedIdealSamples": 0,
       "groundTruthUses": [
@@ -5839,15 +5864,13 @@
           "atSeconds": 2,
           "decision": "Blocked",
           "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient",
             "WindowNotElapsed"
           ]
         },
         {
           "atSeconds": 182,
-          "decision": "SafeToRevoke"
-        },
-        {
-          "atSeconds": 272,
           "decision": "Blocked",
           "reasons": [
             "OldCredentialActive",
@@ -5982,9 +6005,9 @@
       },
       "groundTruthSafe": true,
       "outcome": "correct",
-      "firstSafeSeconds": 122,
+      "firstSafeSeconds": 197,
       "idealSamples": 8,
-      "blockedIdealSamples": 0,
+      "blockedIdealSamples": 5,
       "groundTruthUses": [
         {
           "from": -3687000000000,
@@ -5996,11 +6019,21 @@
           "atSeconds": 2,
           "decision": "Blocked",
           "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient",
             "WindowNotElapsed"
           ]
         },
         {
           "atSeconds": 122,
+          "decision": "Blocked",
+          "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient"
+          ]
+        },
+        {
+          "atSeconds": 197,
           "decision": "SafeToRevoke"
         }
       ]
@@ -6020,9 +6053,8 @@
         "sessions": "1"
       },
       "groundTruthSafe": false,
-      "knownWeakness": "connection idle for longer than the window, then resumed",
-      "outcome": "false-safe",
-      "firstSafeSeconds": 122,
+      "outcome": "correct",
+      "firstSafeSeconds": -1,
       "idealSamples": 0,
       "blockedIdealSamples": 0,
       "groundTruthUses": [
@@ -6040,15 +6072,13 @@
           "atSeconds": 2,
           "decision": "Blocked",
           "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient",
             "WindowNotElapsed"
           ]
         },
         {
           "atSeconds": 122,
-          "decision": "SafeToRevoke"
-        },
-        {
-          "atSeconds": 182,
           "decision": "Blocked",
           "reasons": [
             "OldCredentialActive",
@@ -6183,9 +6213,9 @@
       },
       "groundTruthSafe": true,
       "outcome": "correct",
-      "firstSafeSeconds": 122,
+      "firstSafeSeconds": 212,
       "idealSamples": 8,
-      "blockedIdealSamples": 0,
+      "blockedIdealSamples": 6,
       "groundTruthUses": [
         {
           "from": -611000000000,
@@ -6197,11 +6227,21 @@
           "atSeconds": 2,
           "decision": "Blocked",
           "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient",
             "WindowNotElapsed"
           ]
         },
         {
           "atSeconds": 122,
+          "decision": "Blocked",
+          "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient"
+          ]
+        },
+        {
+          "atSeconds": 212,
           "decision": "SafeToRevoke"
         }
       ]
@@ -6221,9 +6261,8 @@
         "sessions": "1"
       },
       "groundTruthSafe": false,
-      "knownWeakness": "connection idle for longer than the window, then resumed",
-      "outcome": "false-safe",
-      "firstSafeSeconds": 122,
+      "outcome": "correct",
+      "firstSafeSeconds": -1,
       "idealSamples": 0,
       "blockedIdealSamples": 0,
       "groundTruthUses": [
@@ -6241,15 +6280,13 @@
           "atSeconds": 2,
           "decision": "Blocked",
           "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient",
             "WindowNotElapsed"
           ]
         },
         {
           "atSeconds": 122,
-          "decision": "SafeToRevoke"
-        },
-        {
-          "atSeconds": 182,
           "decision": "Blocked",
           "reasons": [
             "OldCredentialActive",
@@ -6384,9 +6421,9 @@
       },
       "groundTruthSafe": true,
       "outcome": "correct",
-      "firstSafeSeconds": 62,
+      "firstSafeSeconds": 107,
       "idealSamples": 4,
-      "blockedIdealSamples": 0,
+      "blockedIdealSamples": 3,
       "groundTruthUses": [
         {
           "from": -3052000000000,
@@ -6398,11 +6435,21 @@
           "atSeconds": 2,
           "decision": "Blocked",
           "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient",
             "WindowNotElapsed"
           ]
         },
         {
           "atSeconds": 62,
+          "decision": "Blocked",
+          "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient"
+          ]
+        },
+        {
+          "atSeconds": 107,
           "decision": "SafeToRevoke"
         }
       ]
@@ -6422,9 +6469,8 @@
         "sessions": "1"
       },
       "groundTruthSafe": false,
-      "knownWeakness": "connection idle for longer than the window, then resumed",
-      "outcome": "false-safe",
-      "firstSafeSeconds": 122,
+      "outcome": "correct",
+      "firstSafeSeconds": -1,
       "idealSamples": 0,
       "blockedIdealSamples": 0,
       "groundTruthUses": [
@@ -6442,15 +6488,13 @@
           "atSeconds": 2,
           "decision": "Blocked",
           "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient",
             "WindowNotElapsed"
           ]
         },
         {
           "atSeconds": 122,
-          "decision": "SafeToRevoke"
-        },
-        {
-          "atSeconds": 182,
           "decision": "Blocked",
           "reasons": [
             "OldCredentialActive",
@@ -6585,9 +6629,9 @@
       },
       "groundTruthSafe": true,
       "outcome": "correct",
-      "firstSafeSeconds": 122,
+      "firstSafeSeconds": 197,
       "idealSamples": 8,
-      "blockedIdealSamples": 0,
+      "blockedIdealSamples": 5,
       "groundTruthUses": [
         {
           "from": -2065000000000,
@@ -6599,11 +6643,21 @@
           "atSeconds": 2,
           "decision": "Blocked",
           "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient",
             "WindowNotElapsed"
           ]
         },
         {
           "atSeconds": 122,
+          "decision": "Blocked",
+          "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient"
+          ]
+        },
+        {
+          "atSeconds": 197,
           "decision": "SafeToRevoke"
         }
       ]
@@ -6623,9 +6677,8 @@
         "sessions": "1"
       },
       "groundTruthSafe": false,
-      "knownWeakness": "connection idle for longer than the window, then resumed",
-      "outcome": "false-safe",
-      "firstSafeSeconds": 182,
+      "outcome": "correct",
+      "firstSafeSeconds": -1,
       "idealSamples": 0,
       "blockedIdealSamples": 0,
       "groundTruthUses": [
@@ -6643,15 +6696,13 @@
           "atSeconds": 2,
           "decision": "Blocked",
           "reasons": [
+            "OldCredentialActive",
+            "UnattributedClient",
             "WindowNotElapsed"
           ]
         },
         {
           "atSeconds": 182,
-          "decision": "SafeToRevoke"
-        },
-        {
-          "atSeconds": 302,
           "decision": "Blocked",
           "reasons": [
             "OldCredentialActive",

@@ -120,22 +120,37 @@ func TestSmokeRunHasNoUnexpectedFalseSafe(t *testing.T) {
 	}
 }
 
-// The documented weakness must stay reproducible, otherwise the docs claim
-// something the benchmark no longer shows.
+// The documented brief-connection weakness must stay reproducible, while
+// stale-idle-then-resumes must now produce Correct (v0.3 invariant).
 func TestKnownWeaknessStillReproduces(t *testing.T) {
-	f := Families()[2] // idle-connection
-	idx := -1
-	for i, v := range f.Variants() {
-		if v == "stale-idle-then-resumes" {
-			idx = i
+	fBrief := Families()[1] // rogue-client
+	briefIdx := -1
+	for i, v := range fBrief.Variants() {
+		if v == "offcluster-brief-connection" {
+			briefIdx = i
 		}
 	}
-	trial, err := Run(context.Background(), f.Generate(testSeed, idx))
+	trial, err := Run(context.Background(), fBrief.Generate(testSeed, briefIdx))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if trial.Outcome != FalseSafe || trial.KnownWeakness == "" {
 		t.Errorf("outcome %s weakness %q: expected a labelled false-safe", trial.Outcome, trial.KnownWeakness)
+	}
+
+	fIdle := Families()[2] // idle-connection
+	idleIdx := -1
+	for i, v := range fIdle.Variants() {
+		if v == "stale-idle-then-resumes" {
+			idleIdx = i
+		}
+	}
+	idleTrial, err := Run(context.Background(), fIdle.Generate(testSeed, idleIdx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if idleTrial.Outcome != Correct {
+		t.Errorf("stale-idle-then-resumes: got outcome %s, want Correct", idleTrial.Outcome)
 	}
 }
 
