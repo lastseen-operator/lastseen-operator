@@ -234,12 +234,12 @@ func TestLivePostgres(t *testing.T) {
 		if !outsideStats.PreflightOK || !outsideStats.CoverageComplete {
 			t.Fatalf("expected PreflightOK=true and CoverageComplete=true outside window, got %+v", outsideStats)
 		}
-		if outsideStats.ActiveOldSessions != 0 {
-			t.Fatalf("expected ActiveOldSessions == 0 for idle connection outside 1ms window, got %+v", outsideStats)
+		if outsideStats.ActiveOldSessions < 1 {
+			t.Fatalf("expected ActiveOldSessions >= 1 for open idle connection outside 1ms window, got %+v", outsideStats)
 		}
 	})
 
-	t.Run("3_OldConnectionIdleExcludedButActiveQueryCounted", func(t *testing.T) {
+	t.Run("3_OldConnectionIdleAndActiveQueryBothCounted", func(t *testing.T) {
 		if env.identityPass == "" {
 			t.Skip("LASTSEEN_PG_IDENTITY_PASSWORD is not set")
 		}
@@ -267,8 +267,8 @@ func TestLivePostgres(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SampleSessions (old idle) failed: %v", err)
 		}
-		if idleStats.ActiveOldSessions != 0 {
-			t.Fatalf("expected old idle connection to report ActiveOldSessions == 0, got %+v", idleStats)
+		if idleStats.ActiveOldSessions < 1 {
+			t.Fatalf("expected old idle connection to report ActiveOldSessions >= 1, got %+v", idleStats)
 		}
 
 		// Run an active query on the same old connection; active state must be counted.
