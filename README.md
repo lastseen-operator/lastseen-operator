@@ -11,6 +11,9 @@
 
 ## Quickstart & Terminal Demo
 
+[![asciicast](https://asciinema.org/a/f3kAQsd51kzGtBGN.svg)](https://asciinema.org/a/f3kAQsd51kzGtBGN)
+
+
 Run the 10-minute Kind quickstart (continuously tested in CI via `make quickstart-test`): see [docs/quickstart.md](docs/quickstart.md).
 
 Or try the local 60-second CLI demo:
