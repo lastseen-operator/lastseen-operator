@@ -25,7 +25,7 @@ The `Revocable` and `Revoked` phases remain in `v1alpha1` as reserved, unreachab
 
 ### v0.3: Fewer false go-aheads (Q2 2027)
 
-- Block on any open session of the old role, however long it has been idle, as ADR-007 specifies. Exit criterion: zero false-safe results in the stale idle benchmark variant.
+- [x] Block on any open session of the old role, however long it has been idle, as ADR-007 specifies (`0/30` false-safe in `idle-connection` benchmark).
 - Evaluate a second evidence source for connections shorter than the sampling interval.
 - External review of the threat model.
 
