@@ -12,7 +12,7 @@ Three rules shape every change:
 2. **Advisory only.** No code path may revoke, delete or alter a provider credential, and the operator never mutates workloads or Secrets.
 3. **API stability.** `v1alpha1` is frozen. A schema change needs an ADR first. If you need a field that does not exist, open an issue and propose it.
 
-Read the [decision records](../adr/README.md), starting with ADR-000 to ADR-003.
+Read the [decision records](../adr/README.md), starting with ADR-001 to ADR-003.
 [AGENTS.md](../../AGENTS.md) describes the same rules for AI coding agents and
 for people.
 
@@ -73,5 +73,4 @@ documentation: change the CRD markers instead and run `make sync-docs`.
 
 ## Get in touch
 
-- [Governance](../../GOVERNANCE.md) and [maintainers](../../MAINTAINERS.md)
 - [Security policy](../../SECURITY.md) for vulnerabilities

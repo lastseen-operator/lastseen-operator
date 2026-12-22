@@ -4,14 +4,16 @@ lastseen-operator is an advisory Kubernetes operator. For one credential rotatio
 
 ## Components
 
-| Component | Where | Status |
+| Component | Package | Responsibility |
 |---|---|---|
-| API types: `CredentialRotation` (namespaced) and `ProviderConfig` (cluster-scoped) | `api/v1alpha1` | built |
-| Redaction: removes registered secrets from logs, errors, Events and status | `internal/redact` | built |
-| Provider interface, fake provider, conformance suite | `internal/provider` | built; no real provider yet |
-| Reconciler for `CredentialRotation` (thin: fetch, call pure functions, write status) | `internal/controller` | scaffold only |
-| Workload discovery and consumer classification | planned | not built |
-| Gate evaluation (confidence tiers, ADR 006) | planned | not built |
+| Custom Resource APIs (`CredentialRotation`, `ProviderConfig`) | `api/v1alpha1` | Immutable spec fields, CEL validation rules, and status subresource schema |
+| Workload discovery & rollout inspection | `internal/discovery` | Namespace-scoped pod-template scanning, `KeyMapping` classification, owner-chain Pod attribution, and fail-closed rollout checks |
+| Read-only PostgreSQL evidence adapter | `internal/provider/postgres` | TLS-enforced, `pg_read_all_stats`-gated `pg_stat_activity` session sampling and in-memory Pod IP attribution |
+| Pure verdict & reason-code engine | `internal/verdict` | Deterministic `Blocked` / `SafeToRevoke` evaluation, ordinal confidence tiers (`High`/`Medium`/`Low`), and SHA-256 verdict hashing |
+| Defense-in-depth secret redaction | `internal/redact` | Wraps loggers, errors, and status text to strip registered credentials and common encodings |
+| Reconciler & durable observation state | `internal/controller` | Thin reconciliation loop (`Staged` -> `Distributed` -> `Rolled` -> `Observing`), `SIGKILL`-durable gap tracking, and status patching |
+| Operator notifications | `internal/notify` | Dial-time SSRF-hardened webhook/Slack dispatcher deduplicated by `verdictHash` |
+| Read-only `kubectl` plugin | `internal/cli`, `cmd/kubectl-lastseen` | Zero-telemetry `scan` and `report` commands with deterministic exit codes (`0`/`1`/`2`) |
 
 ## Data flow
 
@@ -189,6 +191,6 @@ Provider errors carry one of seven kinds (docs/adr/004). The reconciler retries 
 - It returns at most 500 matching consumers and marks the result truncated beyond that. The API shows at most 50 (see docs/adr/002).
 - On any error it returns no result. The controller must treat that as Blocked.
 
-How the cache is scoped when the scanner is wired into the controller is a separate decision, to be made in its own ADR before that wiring (planned for Day 5). Until then the scanner expects a reader that talks to the API server directly.
+The controller wires `Scanner` and `AttributePods` directly to `mgr.GetAPIReader()` (uncached API reads) so pagination `continue` tokens work deterministically and no cluster-wide Secret cache is ever created.
 
 **This scanner cannot see consumers that read Secrets through the Kubernetes API, or any consumer outside the cluster.** The full list of what it cannot see is in docs/THREAT_MODEL.md. Kubernetes discovery alone can never give high confidence (docs/adr/006).

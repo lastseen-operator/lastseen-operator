@@ -294,3 +294,63 @@ func TestStatusExamplesAreValid(t *testing.T) {
 		})
 	}
 }
+
+var (
+	markdownLink = regexp.MustCompile(`\]\(\s*<?([^)\s>]+)`)
+	inlineCode   = regexp.MustCompile("`[^`]*`")
+	skippedDirs  = map[string]bool{"bin": true, "dist": true, "node_modules": true, "site": true, "vendor": true}
+)
+
+func relativeLinks(content string) []string {
+	var out []string
+	inFence := false
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		for _, m := range markdownLink.FindAllStringSubmatch(inlineCode.ReplaceAllString(line, ""), -1) {
+			target, _, _ := strings.Cut(m[1], "#")
+			if target == "" || strings.Contains(target, "://") ||
+				strings.HasPrefix(target, "mailto:") || strings.HasPrefix(target, "/") {
+				continue
+			}
+			out = append(out, target)
+		}
+	}
+	return out
+}
+
+func TestRelativeLinksResolve(t *testing.T) {
+	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if path != ".." && (skippedDirs[d.Name()] || strings.HasPrefix(d.Name(), ".")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if filepath.Ext(path) != ".md" {
+			return nil
+		}
+		data, err := os.ReadFile(path) // #nosec G304,G122
+		if err != nil {
+			return err
+		}
+		for _, target := range relativeLinks(string(data)) {
+			if _, err := os.Stat(filepath.Join(filepath.Dir(path), target)); err != nil {
+				t.Errorf("%s: broken link %q", path, target)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("cannot check links: %v", err)
+	}
+}

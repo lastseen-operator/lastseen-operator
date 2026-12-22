@@ -217,6 +217,7 @@ func (r *CredentialRotationReconciler) Reconcile(ctx context.Context, req ctrl.R
 		ScanErr:                d.scanErr,
 		ConsumersTruncated:     d.truncated,
 		ExternallyManaged:      d.producers > 0,
+		KeyMappingConfigured:   keyNamesFromSpec(cr.Spec.KeyMapping).Configured(),
 		Consumers:              d.consumers,
 	}
 	if cr.Status.RolledAt != nil {
@@ -514,6 +515,16 @@ func (d discoveryOutcome) allRolled() bool {
 	return true
 }
 
+func keyNamesFromSpec(km *securityv1alpha1.KeyMapping) discovery.KeyNames {
+	if km == nil {
+		return discovery.KeyNames{}
+	}
+	return discovery.KeyNames{
+		OldKeyField: km.OldKeyField,
+		NewKeyField: km.NewKeyField,
+	}
+}
+
 func (r *CredentialRotationReconciler) discover(
 	ctx context.Context, cr *securityv1alpha1.CredentialRotation, distributedAt time.Time,
 ) discoveryOutcome {
@@ -532,8 +543,9 @@ func (r *CredentialRotationReconciler) discover(
 		out.producersChecked = true
 	}
 
+	keys := keyNamesFromSpec(cr.Spec.KeyMapping)
 	scanner := &discovery.Scanner{Reader: r.APIReader}
-	res, err := scanner.Scan(ctx, ns, secretName)
+	res, err := scanner.ScanWithKeys(ctx, ns, secretName, keys)
 	if err != nil {
 		out.scanErr = true
 		return out
@@ -564,6 +576,9 @@ func (r *CredentialRotationReconciler) discover(
 		out.consumers = append(out.consumers, verdict.Consumer{
 			Kind: c.Kind, Namespace: ns, Name: c.Name,
 			Edge: edge, Rolled: st.Rolled, Schedule: c.Schedule,
+			ReferencesOldKey:     c.Match.ReferencesOldKey,
+			ReferencesNewKey:     c.Match.ReferencesNewKey,
+			UnobservableKeyUsage: c.Match.UnobservableKeyUsage,
 		})
 		if len(out.status) < maxStatusConsumers {
 			refs := make([]securityv1alpha1.ReferenceKind, 0, len(c.ReferenceKinds))
@@ -583,6 +598,23 @@ func (r *CredentialRotationReconciler) discover(
 
 	for _, c := range res.Consumers {
 		pods := podsOwnedBy(attr, c.Kind, c.Name)
+		if keys.Configured() {
+			for _, pr := range pods {
+				if pr.Pod == nil {
+					continue
+				}
+				pm := discovery.InspectPodSpec(&pr.Pod.Spec, secretName).Classify(keys)
+				if pm.ReferencesOldKey {
+					c.Match.ReferencesOldKey = true
+				}
+				if pm.ReferencesNewKey {
+					c.Match.ReferencesNewKey = true
+				}
+				if pm.UnobservableKeyUsage {
+					c.Match.UnobservableKeyUsage = true
+				}
+			}
+		}
 		st, err := r.rolloutFor(ctx, ns, c, pods, distributedAt)
 		switch {
 		case err == nil:
@@ -600,8 +632,9 @@ func (r *CredentialRotationReconciler) discover(
 		if a.Pod == nil || (a.Owner.Kind != "" && a.Owner.Kind != kindBarePod) {
 			continue
 		}
+		bm := discovery.InspectPodSpec(&a.Pod.Spec, secretName).Classify(keys)
 		add(discovery.Consumer{
-			Kind: kindBarePod, Name: a.Identity.Name, Edge: a.Edge,
+			Kind: kindBarePod, Name: a.Identity.Name, Edge: a.Edge, Match: bm,
 		}, discovery.EvaluatePodRollout(a.Pod, a.Refs, distributedAt))
 	}
 	return out

@@ -87,5 +87,5 @@ not permission; it only means Lastseen knows of no blocker. See the blind spots 
 ## Limits
 
 - PostgreSQL is the only provider. A Vault provider, a MySQL provider and AWS RDS IAM
-  are open requests. See [../design-partners/FEEDBACK_TEMPLATE.md](../design-partners/FEEDBACK_TEMPLATE.md).
+  are open requests.
 - Lastseen does not see a Vault audit log. It sees database sessions only.

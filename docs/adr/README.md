@@ -2,7 +2,6 @@
 
 | ADR | Title | Status |
 |-----|-------|--------|
-| 000 | Project identity | Accepted |
 | 001 | Advisory-first operation and the approval model | Proposed |
 | 002 | API contract and status semantics | Proposed |
 | 003 | Admin credential reference and validation limits | Proposed |

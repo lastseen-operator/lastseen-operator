@@ -57,7 +57,7 @@ Run make kind-smoke before any change to RBAC markers, config/rbac or config/man
 
 ## How decisions are made
 
-Significant decisions are recorded as architecture decision records in docs/adr (index: docs/adr/README.md). To propose one, open a pull request adding the next numbered file with Context, Decision, Consequences and Alternatives. See GOVERNANCE.md for how it is decided.
+Significant decisions are recorded as architecture decision records in docs/adr (index: docs/adr/README.md). To propose one, open a pull request adding the next numbered file with Context, Decision, Consequences and Alternatives. The maintainer decides.
 
 ## Where to start
 
