@@ -13,7 +13,6 @@ Three rules shape every change:
 3. **API stability.** `v1alpha1` is frozen. A schema change needs an ADR first. If you need a field that does not exist, open an issue and propose it.
 
 Read the [decision records](../adr/README.md), starting with ADR-001 to ADR-003.
-[AGENTS.md](../../AGENTS.md) describes the same rules for AI coding agents and
 for people.
 
 ## Make a change

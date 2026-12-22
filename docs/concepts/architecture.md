@@ -52,7 +52,7 @@ telemetry and opens no database connections. See the [CLI reference](../referenc
 | Advisory only in v0.x | Revoking the wrong credential causes an outage. Advice is useful before automation is trusted. | [ADR-001](../adr/001-advisory-first-and-approval-model.md) |
 | The operator never reads application Secrets | The blast radius of a compromised operator stays small. The only Secret it reads is the provider audit credential, in its own namespace. | [ADR-001](../adr/001-advisory-first-and-approval-model.md), [ADR-003](../adr/003-admin-credential-and-validation-limits.md) |
 | Zero secrets in the API | No secret value appears in spec, status, logs, Events, errors or docs. Only names and non-secret key identifiers. | [ADR-005](../adr/005-zero-secret-rule-and-enforcement.md) |
-| Fail closed | Missing or unavailable evidence is a reason to block, not to guess. If a scan fails, the verdict is `Blocked`. | [AGENTS.md](../../AGENTS.md), [ADR-006](../adr/006-confidence-tiers-for-gate-verdicts.md) |
+| Fail closed | Missing or unavailable evidence is a reason to block, not to guess. If a scan fails, the verdict is `Blocked`. | [ADR-006](../adr/006-confidence-tiers-for-gate-verdicts.md) |
 | Messages come from fixed templates | Status text is never copied from provider output, so a hostile provider cannot inject content. | Field descriptions in the [CredentialRotation reference](../reference/credentialrotation.md) |
 
 ## Resources
