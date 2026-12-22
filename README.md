@@ -3,7 +3,7 @@
 [![CI](https://github.com/lastseen-operator/lastseen-operator/actions/workflows/ci.yml/badge.svg)](https://github.com/lastseen-operator/lastseen-operator/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/lastseen-operator/lastseen-operator/badge)](https://scorecard.dev/viewer/?uri=github.com/lastseen-operator/lastseen-operator)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-[![Go Version](https://img.shields.io/badge/Go-1.26.12-00ADD8.svg)](go.mod)
+[![Go Version](https://img.shields.io/badge/Go-1.26.11-00ADD8.svg)](go.mod)
 
 *Note: The OpenSSF Scorecard badge populates only after `scorecard.yml` has run once on `main`.*
 
@@ -67,6 +67,7 @@ A `SafeToRevoke` verdict means Lastseen found no evidence of use within its vant
 
 - **Short-lived connections (< 15s):** Periodic `pg_stat_activity` sampling (default 15s interval) can miss a bursty client that connects, queries, and disconnects between ticks.
 - **External clients outside sampling:** Laptops, scripts, CI runners, or other clusters are only visible if they hold a session during a sample tick.
+- **Shared connection poolers (PgBouncer / RDS Proxy):** When workloads connect through a connection pooler, `pg_stat_activity` observes the pooler's address rather than individual Pod IPs, preventing per-Pod session attribution.
 - **Runtime Kubernetes Secret API reads:** Workloads that fetch Secrets dynamically via the Kubernetes API without a pod-template reference (`env`, `envFrom`, `volume`, `projected`, `csi`, `imagePullSecret`) are not discovered.
 - **Copies in external systems:** Credentials copied into external vaults, CI pipelines, or config files are outside cluster visibility.
 - **Single-vantage-point advisory scope:** Verdicts reflect one cluster and one configured provider audit view, and in v0.x no action is taken automatically.
@@ -89,11 +90,17 @@ See [ROADMAP.md](ROADMAP.md) for milestone targets (v0.1 through v1beta1) and ex
 ## Development
 
 ```sh
-make help           # list all targets
-make test           # manifests, generate, fmt, vet, envtest, RBAC guard
-make lint           # golangci-lint
-make docs-build     # CRD reference drift check + mkdocs build --strict
-make quickstart-test
+make help                           # list all targets
+GOFLAGS=-p=1 make test              # manifests, generate, fmt, vet, envtest, RBAC guard
+GOFLAGS=-p=1 make bench-smoke       # fast 20-trial falsification gate
+make docs-build                     # CRD reference drift check + mkdocs build --strict
+make quickstart-test                # end-to-end Kind cluster quickstart check
+```
+
+On memory-constrained machines (e.g., 4 GB RAM VMs), cap Go compiler parallelism:
+
+```sh
+export GOMAXPROCS=1 GOMEMLIMIT=1200MiB GOGC=40
 ```
 
 Copyright 2026 The Lastseen Authors. Licensed under the [Apache License, Version 2.0](LICENSE).
