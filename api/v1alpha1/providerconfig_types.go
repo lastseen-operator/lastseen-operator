@@ -29,8 +29,25 @@ const (
 	ProviderTypeAWSIAM     ProviderType = "aws-iam"
 )
 
+// PostgresqlEndpoint identifies a read-replica host and port sharing the
+// primary's database, sslMode, and read-only audit credential.
+// +kubebuilder:validation:XValidation:rule="!self.host.contains('@') && !self.host.contains('/') && !self.host.contains(':')",message="host must be a DNS name or IPv4 address, not a connection string (no '@', '/' or ':'); IPv6 literals are not supported in v1alpha1",reason="FieldValueInvalid"
+type PostgresqlEndpoint struct {
+	// host is a DNS name or IPv4 address.
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Host string `json:"host"`
+
+	// +required
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port int32 `json:"port"`
+}
+
 // PostgresqlConfig holds non-secret PostgreSQL connection details.
 // +kubebuilder:validation:XValidation:rule="!self.host.contains('@') && !self.host.contains('/') && !self.host.contains(':')",message="host must be a DNS name or IPv4 address, not a connection string (no '@', '/' or ':'); IPv6 literals are not supported in v1alpha1",reason="FieldValueInvalid"
+// +kubebuilder:validation:XValidation:rule="!has(self.trustedPoolerCIDRs) || self.trustedPoolerCIDRs.all(c, isCIDR(c))",message="trustedPoolerCIDRs entries must be valid IPv4 or IPv6 CIDR blocks",reason="FieldValueInvalid"
 type PostgresqlConfig struct {
 	// host is a DNS name or IPv4 address.
 	// +required
@@ -53,6 +70,23 @@ type PostgresqlConfig struct {
 	// +required
 	// +kubebuilder:validation:Enum=require;verify-ca;verify-full
 	SSLMode string `json:"sslMode"`
+
+	// readReplicas lists read-replica endpoints sampled alongside the primary on
+	// every observation tick. Any unreachable or unprivileged replica fails closed.
+	// +optional
+	// +kubebuilder:validation:MaxItems=16
+	// +listType=atomic
+	ReadReplicas []PostgresqlEndpoint `json:"readReplicas,omitempty"`
+
+	// trustedPoolerCIDRs lists CIDR blocks for connection poolers (such as
+	// PgBouncer Pods or RDS Proxy ENIs). Sessions from these CIDRs block
+	// revocation with LS-POOLED-SESSION-ACTIVE instead of LS-UNATTRIBUTED-CLIENT.
+	// +optional
+	// +kubebuilder:validation:MaxItems=32
+	// +listType=set
+	// +kubebuilder:validation:items:MinLength=3
+	// +kubebuilder:validation:items:MaxLength=43
+	TrustedPoolerCIDRs []string `json:"trustedPoolerCIDRs,omitempty"`
 }
 
 // AwsIamConfig holds non-secret AWS IAM details.

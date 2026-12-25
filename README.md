@@ -66,10 +66,10 @@ See [docs/COMPARISON.md](docs/COMPARISON.md) for the full analysis and [docs/int
 
 A `SafeToRevoke` verdict (even at `High` confidence) means **no use was observed** across discovered Kubernetes workloads and sampled primary sessions—**not** a proof that revoking the credential will cause no outage, and never autonomous revocation permission. By design, Lastseen fails closed (`Blocked`) whenever evidence is missing, degraded, or incomplete, but it cannot observe:
 
-- **Read replicas:** `pg_stat_activity` queries the configured primary endpoint only. Workloads reading exclusively from read replicas are invisible to a primary-only audit connection.
+- **Unconfigured read replicas:** `pg_stat_activity` queries the configured primary plus any endpoints listed in `spec.postgresql.readReplicas`. Any unconfigured read replica is outside the audit view.
 - **Short-lived connections (< 15s):** Periodic `pg_stat_activity` sampling (default 15s interval) can miss a bursty client that connects, queries, and disconnects between ticks.
 - **External & quiet clients outside the window:** Laptops, scripts, CI runners, or unscheduled jobs running less often than `minObservationWindow` are only visible if they hold a session during a sample tick.
-- **Shared connection poolers (PgBouncer / RDS Proxy):** When workloads connect through a connection pooler, `pg_stat_activity` observes the pooler's address rather than individual Pod IPs, preventing per-Pod session attribution.
+- **Shared connection poolers (PgBouncer / RDS Proxy):** When workloads connect through a connection pooler, `pg_stat_activity` observes the pooler's address rather than individual Pod IPs. Configuring `spec.postgresql.trustedPoolerCIDRs` classifies pooler traffic explicitly (`LS-POOLED-SESSION-ACTIVE`) with pooler drain/reload guidance, though per-Pod attribution behind multiplexed poolers still requires per-service database roles.
 - **Runtime Kubernetes Secret API reads:** Workloads that fetch Secrets dynamically via the Kubernetes API without a pod-template reference (`env`, `envFrom`, `volume`, `projected`, `csi`, `imagePullSecret`) are not discovered.
 - **Copies in external systems:** Credentials copied into external vaults, CI pipelines, or config files are outside cluster visibility.
 - **Single-vantage-point advisory scope:** Verdicts reflect one cluster and one configured provider audit view, and in v0.x no action is taken automatically.

@@ -134,6 +134,7 @@ func mapSessionStats(s postgres.SessionStats) SessionEvidence {
 		ActiveOldSessions:    s.ActiveOldSessions,
 		UnattributedSessions: s.UnattributedSessions,
 		AmbiguousSessions:    s.AmbiguousSessions,
+		PooledSessions:       s.PooledSessions,
 	}
 }
 

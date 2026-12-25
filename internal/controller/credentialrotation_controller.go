@@ -92,6 +92,7 @@ type SessionEvidence struct {
 	ActiveOldSessions    int
 	UnattributedSessions int
 	AmbiguousSessions    int
+	PooledSessions       int
 }
 
 // SampleRequest is one read-only sampling question. PodIPs lets the sampler
@@ -216,6 +217,7 @@ func (r *CredentialRotationReconciler) Reconcile(ctx context.Context, req ctrl.R
 		ActiveOldSessions:      dur.active,
 		UnattributedSessions:   dur.unattributed,
 		AmbiguousSessions:      dur.ambiguous,
+		PooledSessions:         dur.pooled,
 		ScanErr:                d.scanErr,
 		ConsumersTruncated:     d.truncated,
 		ExternallyManaged:      d.producers > 0,
@@ -293,6 +295,7 @@ type durableSighting struct {
 	active       int
 	unattributed int
 	ambiguous    int
+	pooled       int
 }
 
 type durableState struct {
@@ -302,6 +305,7 @@ type durableState struct {
 	active       int
 	unattributed int
 	ambiguous    int
+	pooled       int
 }
 
 // mergeDurableState derives sampling-gap continuity and prior sighting carry-forward
@@ -318,6 +322,7 @@ func mergeDurableState(
 		active:       p.active,
 		unattributed: p.unattributed,
 		ambiguous:    p.ambiguous,
+		pooled:       p.pooled,
 	}
 
 	// Detect a controller pause/SIGKILL mid-observation window via GateVerdict.EvaluatedAt.
@@ -350,11 +355,13 @@ func mergeDurableState(
 			active:       max(p.active, 0),
 			unattributed: max(p.unattributed, 0),
 			ambiguous:    max(p.ambiguous, 0),
+			pooled:       max(p.pooled, 0),
 		}
 		if priorSighting != nil {
 			s.active = max(s.active, priorSighting.active)
 			s.unattributed = max(s.unattributed, priorSighting.unattributed)
 			s.ambiguous = max(s.ambiguous, priorSighting.ambiguous)
+			s.pooled = max(s.pooled, priorSighting.pooled)
 		}
 		out.sighting = &s
 	} else if priorSighting != nil {
@@ -419,8 +426,8 @@ func isWithinObservationWindow(ts time.Time, rolledAt *metav1.Time, window time.
 }
 
 func formatDurableSighting(s durableSighting) string {
-	return fmt.Sprintf("%slastSeenAt=%s active=%d unattributed=%d ambiguous=%d",
-		sightingPrefix, s.lastSeenAt.UTC().Format(time.RFC3339), s.active, s.unattributed, s.ambiguous)
+	return fmt.Sprintf("%slastSeenAt=%s active=%d unattributed=%d ambiguous=%d pooled=%d",
+		sightingPrefix, s.lastSeenAt.UTC().Format(time.RFC3339), s.active, s.unattributed, s.ambiguous, s.pooled)
 }
 
 func parseDurableSighting(line string) (durableSighting, bool) {
@@ -700,6 +707,7 @@ type providerOutcome struct {
 	active           int
 	unattributed     int
 	ambiguous        int
+	pooled           int
 	note             string // fixed text only
 }
 
@@ -778,6 +786,7 @@ func (r *CredentialRotationReconciler) sampleProvider(
 		active:           ev.ActiveOldSessions,
 		unattributed:     ev.UnattributedSessions,
 		ambiguous:        ev.AmbiguousSessions,
+		pooled:           ev.PooledSessions,
 	}
 }
 

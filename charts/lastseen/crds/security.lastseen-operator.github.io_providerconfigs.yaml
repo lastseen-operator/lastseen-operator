@@ -115,6 +115,39 @@ spec:
                     maximum: 65535
                     minimum: 1
                     type: integer
+                  readReplicas:
+                    description: |-
+                      readReplicas lists read-replica endpoints sampled alongside the primary on
+                      every observation tick. Any unreachable or unprivileged replica fails closed.
+                    items:
+                      description: |-
+                        PostgresqlEndpoint identifies a read-replica host and port sharing the
+                        primary's database, sslMode, and read-only audit credential.
+                      properties:
+                        host:
+                          description: host is a DNS name or IPv4 address.
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                        port:
+                          format: int32
+                          maximum: 65535
+                          minimum: 1
+                          type: integer
+                      required:
+                      - host
+                      - port
+                      type: object
+                      x-kubernetes-validations:
+                      - message: host must be a DNS name or IPv4 address, not a connection
+                          string (no '@', '/' or ':'); IPv6 literals are not supported
+                          in v1alpha1
+                        reason: FieldValueInvalid
+                        rule: '!self.host.contains(''@'') && !self.host.contains(''/'')
+                          && !self.host.contains('':'')'
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: atomic
                   sslMode:
                     description: sslMode must encrypt the connection (docs/adr/003).
                     enum:
@@ -122,6 +155,18 @@ spec:
                     - verify-ca
                     - verify-full
                     type: string
+                  trustedPoolerCIDRs:
+                    description: |-
+                      trustedPoolerCIDRs lists CIDR blocks for connection poolers (such as
+                      PgBouncer Pods or RDS Proxy ENIs). Sessions from these CIDRs block
+                      revocation with LS-POOLED-SESSION-ACTIVE instead of LS-UNATTRIBUTED-CLIENT.
+                    items:
+                      maxLength: 43
+                      minLength: 3
+                      type: string
+                    maxItems: 32
+                    type: array
+                    x-kubernetes-list-type: set
                 required:
                 - database
                 - host
@@ -135,6 +180,11 @@ spec:
                   reason: FieldValueInvalid
                   rule: '!self.host.contains(''@'') && !self.host.contains(''/'')
                     && !self.host.contains('':'')'
+                - message: trustedPoolerCIDRs entries must be valid IPv4 or IPv6 CIDR
+                    blocks
+                  reason: FieldValueInvalid
+                  rule: '!has(self.trustedPoolerCIDRs) || self.trustedPoolerCIDRs.all(c,
+                    isCIDR(c))'
               type:
                 description: ProviderType selects the provider.
                 enum:
