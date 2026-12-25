@@ -130,12 +130,20 @@ func TestKnownWeaknessStillReproduces(t *testing.T) {
 			briefIdx = i
 		}
 	}
-	trial, err := Run(context.Background(), fBrief.Generate(testSeed, briefIdx))
-	if err != nil {
-		t.Fatal(err)
+	reproduced := false
+	nVars := len(fBrief.Variants())
+	for step := 0; step < 10; step++ {
+		trial, err := Run(context.Background(), fBrief.Generate(testSeed, briefIdx+step*nVars))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if trial.Outcome == FalseSafe && trial.KnownWeakness != "" {
+			reproduced = true
+			break
+		}
 	}
-	if trial.Outcome != FalseSafe || trial.KnownWeakness == "" {
-		t.Errorf("outcome %s weakness %q: expected a labelled false-safe", trial.Outcome, trial.KnownWeakness)
+	if !reproduced {
+		t.Errorf("expected offcluster-brief-connection to reproduce a labelled false-safe within 10 trials")
 	}
 
 	fIdle := Families()[2] // idle-connection

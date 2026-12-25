@@ -546,3 +546,14 @@ func TestSessionsStatementProjectsOnlyAllowedColumns(t *testing.T) {
 		t.Error("preflight statement is not the pg_read_all_stats check")
 	}
 }
+
+func TestSampleSessionsUnknownRoleFailsClosed(t *testing.T) {
+	db := &fakeDB{hasRole: true, roleExists: false}
+	got, err := newTestAdapter(t, db).SampleSessions(context.Background(), "app_olld", time.Hour, testNow, nil)
+	if !errors.Is(err, provider.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for unknown role, got stats=%+v err=%v", got, err)
+	}
+	if db.sessionCalls != 0 {
+		t.Fatalf("must not query sessions when role does not exist, got %d call(s)", db.sessionCalls)
+	}
+}

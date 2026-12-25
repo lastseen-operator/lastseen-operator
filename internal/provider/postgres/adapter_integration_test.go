@@ -404,4 +404,14 @@ func TestLivePostgres(t *testing.T) {
 			t.Fatalf("Observe(unpriv): expected zero Evidence on ErrUnauthorized, got %+v", ev)
 		}
 	})
+
+	t.Run("7_UnknownIdentityRoleFailsClosed", func(t *testing.T) {
+		stats, err := a.SampleSessions(ctx, "lastseen_nonexistent_typo_role", 5*time.Minute, time.Now().UTC(), nil)
+		if !errors.Is(err, provider.ErrNotFound) {
+			t.Fatalf("SampleSessions(unknown role): got stats=%+v err=%v, want errors.Is(_, provider.ErrNotFound)", stats, err)
+		}
+		if stats.ActiveOldSessions != 0 {
+			t.Fatalf("SampleSessions(unknown role): expected zero stats, got %+v", stats)
+		}
+	})
 }
