@@ -245,9 +245,12 @@ func (a *Adapter) SampleSessionsWithAmbiguous(
 	ctx context.Context, identity string, window time.Duration, now time.Time,
 	podIPs discovery.PodIPIndex, ambiguousIPs map[string]struct{},
 ) (SessionStats, error) {
-	snap, err := a.collect(ctx, "sample", identity, window, now, podIPs, ambiguousIPs, false)
+	snap, err := a.collect(ctx, "sample", identity, window, now, podIPs, ambiguousIPs, true)
 	if err != nil {
 		return SessionStats{}, err
+	}
+	if snap.unknownRole {
+		return SessionStats{}, a.wrap(provider.ErrNotFound, "sample", nil, 0)
 	}
 	return snap.stats, nil
 }

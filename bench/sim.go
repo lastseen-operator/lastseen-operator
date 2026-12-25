@@ -72,13 +72,17 @@ func (d *simDB) Close() {}
 type boolRow struct{}
 
 func (boolRow) Scan(dest ...any) error {
-	p, ok := dest[0].(**bool)
-	if !ok {
-		return errors.New("bench: unexpected preflight destination")
+	switch p := dest[0].(type) {
+	case *bool:
+		*p = true
+		return nil
+	case **bool:
+		v := true
+		*p = &v
+		return nil
+	default:
+		return errors.New("bench: unexpected query row destination")
 	}
-	v := true
-	*p = &v
-	return nil
 }
 
 type simRows struct {
