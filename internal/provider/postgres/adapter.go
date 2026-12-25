@@ -58,6 +58,7 @@ type SessionStats struct {
 	ActiveOldSessions    int
 	UnattributedSessions int
 	AmbiguousSessions    int
+	PooledSessions       int
 }
 
 // querier is the small slice of *pgxpool.Pool the adapter uses. Tests inject a fake.
@@ -71,9 +72,11 @@ var _ querier = (*pgxpool.Pool)(nil)
 
 // Adapter implements provider.EvidenceProvider and SampleSessions.
 type Adapter struct {
-	q   querier
-	reg *redact.Registry
-	sem chan struct{} // one call at a time, so the pool never opens a second connection
+	q           querier
+	replicas    []querier
+	poolerCIDRs []netip.Prefix
+	reg         *redact.Registry
+	sem         chan struct{}
 }
 
 var _ provider.EvidenceProvider = (*Adapter)(nil)
@@ -82,13 +85,33 @@ func newAdapter(q querier, reg *redact.Registry) *Adapter {
 	return &Adapter{q: q, reg: reg, sem: make(chan struct{}, 1)}
 }
 
-// New builds the adapter. It zeroes username and password before returning,
-// whether or not it succeeds, so callers must not reuse those slices. Go strings
-// are immutable, so the copies held inside the pool configuration cannot be wiped.
+func newAdapterWithReplicas(q querier, replicas []querier, poolerCIDRs []netip.Prefix, reg *redact.Registry) *Adapter {
+	return &Adapter{q: q, replicas: replicas, poolerCIDRs: poolerCIDRs, reg: reg, sem: make(chan struct{}, 1)}
+}
+
+func parsePoolerCIDRs(raw []string) ([]netip.Prefix, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	out := make([]netip.Prefix, 0, len(raw))
+	for _, entry := range raw {
+		pfx, err := netip.ParsePrefix(entry)
+		if err != nil {
+			return nil, provider.NewError(provider.ErrInvalidRequest, Name, "connect", nil)
+		}
+		out = append(out, pfx.Masked())
+	}
+	return out, nil
+}
+
 func New(ctx context.Context, cfg securityv1alpha1.PostgresqlConfig, username, password []byte) (*Adapter, error) {
 	defer clear(username)
 	defer clear(password)
 
+	cidrs, err := parsePoolerCIDRs(cfg.TrustedPoolerCIDRs)
+	if err != nil {
+		return nil, err
+	}
 	pc, err := buildPoolConfig(cfg, username, password)
 	if err != nil {
 		return nil, err
@@ -101,13 +124,40 @@ func New(ctx context.Context, cfg securityv1alpha1.PostgresqlConfig, username, p
 	if err != nil {
 		return nil, newAdapter(nil, reg).fail(ctx, "connect", err)
 	}
-	return newAdapter(pool, reg), nil
+	var replicas []querier
+	for _, ep := range cfg.ReadReplicas {
+		repCfg := cfg
+		repCfg.Host = ep.Host
+		repCfg.Port = ep.Port
+		rpc, err := buildPoolConfig(repCfg, username, password)
+		if err != nil {
+			pool.Close()
+			for _, r := range replicas {
+				r.Close()
+			}
+			return nil, err
+		}
+		rpool, err := pgxpool.NewWithConfig(ctx, rpc)
+		if err != nil {
+			pool.Close()
+			for _, r := range replicas {
+				r.Close()
+			}
+			return nil, newAdapter(nil, reg).fail(ctx, "connect", err)
+		}
+		replicas = append(replicas, rpool)
+	}
+	return newAdapterWithReplicas(pool, replicas, cidrs, reg), nil
 }
 
-// Close releases the pool.
 func (a *Adapter) Close() {
 	if a.q != nil {
 		a.q.Close()
+	}
+	for _, r := range a.replicas {
+		if r != nil {
+			r.Close()
+		}
 	}
 }
 
@@ -267,6 +317,7 @@ type attributionKind int
 
 const (
 	attrAttributed attributionKind = iota
+	attrPooled
 	attrUnattributed
 	attrAmbiguous
 )
@@ -288,9 +339,47 @@ func (a *Adapter) collect(
 		return snapshot{}, a.wrap(provider.ErrTransient, op, ctx.Err(), 0)
 	}
 
-	// The privilege check always runs first (ADR-007, ADR-008).
+	out := snapshot{stats: SessionStats{PreflightOK: true, CoverageComplete: true}}
+	endpoints := make([]querier, 0, 1+len(a.replicas))
+	endpoints = append(endpoints, a.q)
+	endpoints = append(endpoints, a.replicas...)
+
+	for _, q := range endpoints {
+		epSnap, err := a.collectEndpoint(ctx, q, op, identity, window, now, podIPs, ambiguousIPs, checkRole)
+		if err != nil {
+			return snapshot{}, err
+		}
+		if epSnap.stats.UnsupportedMode {
+			return snapshot{stats: SessionStats{UnsupportedMode: true}}, nil
+		}
+		if !epSnap.stats.PreflightOK {
+			return snapshot{}, nil
+		}
+		if epSnap.unknownRole {
+			return snapshot{stats: SessionStats{PreflightOK: true}, unknownRole: true}, nil
+		}
+		if epSnap.stats.GapDetected {
+			out.stats.GapDetected = true
+			out.stats.CoverageComplete = false
+		}
+		out.stats.ActiveOldSessions += epSnap.stats.ActiveOldSessions
+		out.stats.UnattributedSessions += epSnap.stats.UnattributedSessions
+		out.stats.AmbiguousSessions += epSnap.stats.AmbiguousSessions
+		out.stats.PooledSessions += epSnap.stats.PooledSessions
+		if epSnap.lastUsed != nil && (out.lastUsed == nil || epSnap.lastUsed.After(*out.lastUsed)) {
+			c := *epSnap.lastUsed
+			out.lastUsed = &c
+		}
+	}
+	return out, nil
+}
+
+func (a *Adapter) collectEndpoint(
+	ctx context.Context, q querier, op, identity string, window time.Duration, now time.Time,
+	podIPs discovery.PodIPIndex, ambiguousIPs map[string]struct{}, checkRole bool,
+) (snapshot, error) {
 	var member *bool
-	if err := a.q.QueryRow(ctx, preflightSQL).Scan(&member); err != nil {
+	if err := q.QueryRow(ctx, preflightSQL).Scan(&member); err != nil {
 		wrapped := a.fail(ctx, op, err)
 		if errors.Is(wrapped, provider.ErrUnsupported) {
 			return snapshot{stats: SessionStats{UnsupportedMode: true}}, nil
@@ -298,13 +387,12 @@ func (a *Adapter) collect(
 		return snapshot{}, wrapped
 	}
 	if member == nil || !*member {
-		return snapshot{}, nil // PreflightOK stays false: no session rows are read
+		return snapshot{}, nil
 	}
 	snap := snapshot{stats: SessionStats{PreflightOK: true}}
-
 	if checkRole {
 		var exists bool
-		if err := a.q.QueryRow(ctx, roleExistsSQL, identity).Scan(&exists); err != nil {
+		if err := q.QueryRow(ctx, roleExistsSQL, identity).Scan(&exists); err != nil {
 			return snapshot{}, a.fail(ctx, op, err)
 		}
 		if !exists {
@@ -312,13 +400,11 @@ func (a *Adapter) collect(
 			return snap, nil
 		}
 	}
-
-	rows, err := a.q.Query(ctx, sessionsSQL, identity)
+	rows, err := q.Query(ctx, sessionsSQL, identity)
 	if err != nil {
 		return snapshot{}, a.fail(ctx, op, err)
 	}
 	defer rows.Close()
-
 	for rows.Next() {
 		var user, state *string
 		var started, xact *time.Time
@@ -330,14 +416,12 @@ func (a *Adapter) collect(
 			continue
 		}
 		if state == nil || started == nil {
-			// Columns hidden or missing: the picture is incomplete.
 			snap.stats.GapDetected = true
 			continue
 		}
 		recent := latestWithin(now, window, started, xact)
 		idle := *state == "idle"
 		snap.stats.ActiveOldSessions++
-
 		cand := now
 		if idle {
 			if recent != nil {
@@ -350,10 +434,11 @@ func (a *Adapter) collect(
 			c := cand
 			snap.lastUsed = &c
 		}
-
-		switch classifyAttribution(addr, podIPs, ambiguousIPs) {
+		switch classifyAttribution(addr, podIPs, ambiguousIPs, a.poolerCIDRs) {
 		case attrAmbiguous:
 			snap.stats.AmbiguousSessions++
+		case attrPooled:
+			snap.stats.PooledSessions++
 		case attrUnattributed:
 			snap.stats.UnattributedSessions++
 		case attrAttributed:
@@ -384,13 +469,15 @@ func latestWithin(now time.Time, window time.Duration, ts ...*time.Time) *time.T
 // Empty addresses (Unix domain sockets) and addresses in ambiguousIPs
 // (HostNetwork / collided IPs) are ambiguous; non-empty addresses absent from
 // podIPs are unattributed; addresses matching podIPs are attributed.
-func classifyAttribution(addr string, idx discovery.PodIPIndex, ambiguousIPs map[string]struct{}) attributionKind {
+func classifyAttribution(addr string, idx discovery.PodIPIndex, ambiguousIPs map[string]struct{}, poolerCIDRs []netip.Prefix) attributionKind {
 	if addr == "" {
 		return attrAmbiguous
 	}
 	normalized := addr
-	if ip, err := netip.ParseAddr(addr); err == nil {
-		normalized = ip.Unmap().String()
+	parsedIP, parseErr := netip.ParseAddr(addr)
+	if parseErr == nil {
+		parsedIP = parsedIP.Unmap()
+		normalized = parsedIP.String()
 	}
 	if len(ambiguousIPs) > 0 {
 		if _, ok := ambiguousIPs[addr]; ok {
@@ -406,6 +493,13 @@ func classifyAttribution(addr string, idx discovery.PodIPIndex, ambiguousIPs map
 		}
 		if _, ok := idx[normalized]; ok {
 			return attrAttributed
+		}
+	}
+	if parseErr == nil && len(poolerCIDRs) > 0 {
+		for _, pfx := range poolerCIDRs {
+			if pfx.Contains(parsedIP) {
+				return attrPooled
+			}
 		}
 	}
 	return attrUnattributed

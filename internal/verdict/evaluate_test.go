@@ -121,7 +121,7 @@ func checkInvariants(t *testing.T, name string, v Verdict) {
 
 func TestReasonCodeCatalog(t *testing.T) {
 	want := []Code{
-		"LS-OLD-CREDENTIAL-ACTIVE", "LS-UNATTRIBUTED-CLIENT", "LS-AMBIGUOUS-ATTRIBUTION",
+		"LS-OLD-CREDENTIAL-ACTIVE", "LS-POOLED-SESSION-ACTIVE", "LS-UNATTRIBUTED-CLIENT", "LS-AMBIGUOUS-ATTRIBUTION",
 		"LS-OLD-KEY-REFERENCED", "LS-DUAL-KEY-REFERENCE",
 		"LS-CONSUMER-UNROLLED", "LS-CONSUMER-INFERRED-UNVERIFIED",
 		"LS-KEY-USAGE-UNOBSERVABLE",
@@ -258,6 +258,7 @@ func TestSingleFault(t *testing.T) {
 func TestAllCodesInPrecedenceOrder(t *testing.T) {
 	in := highInput()
 	in.ActiveOldSessions = 1
+	in.PooledSessions = 1
 	in.UnattributedSessions = 1
 	in.AmbiguousSessions = 1
 	in.KeyMappingConfigured = true
@@ -874,4 +875,18 @@ func TestEvaluate_KeyMappingEnforcement(t *testing.T) {
 			t.Fatalf("got %s/%s, want SafeToRevoke/High", v.Decision, v.Confidence)
 		}
 	})
+}
+
+func TestEvaluatePooledSessionBlocksWithActionableGuidance(t *testing.T) {
+	in := highInput()
+	in.ActiveOldSessions = 2
+	in.PooledSessions = 2
+	v := Evaluate(in)
+	if v.Decision != DecisionBlocked {
+		t.Fatalf("got %s, want Blocked", v.Decision)
+	}
+	codes := codesOf(v)
+	if len(codes) < 2 || codes[0] != CodeOldCredentialActive || codes[1] != CodePooledSessionActive {
+		t.Fatalf("got reasons %v, want [LS-OLD-CREDENTIAL-ACTIVE LS-POOLED-SESSION-ACTIVE]", codes)
+	}
 }

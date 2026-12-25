@@ -29,11 +29,15 @@ ProviderConfigSpec configures one provider connection.
 | `spec.type` | string | yes | - | one of `postgresql`, `aws-iam` | ProviderType selects the provider. |
 | `spec.awsIam` | object | no | - | - | AwsIamConfig holds non-secret AWS IAM details. |
 | `spec.awsIam.region` | string | yes | - | pattern `^[a-z]{2}(-[a-z]+)+-[0-9]+$`; min length 1; max length 32 | region is an AWS region name such as us-east-1. |
-| `spec.postgresql` | object | no | - | 1 CEL rule, see below | PostgresqlConfig holds non-secret PostgreSQL connection details. |
+| `spec.postgresql` | object | no | - | 2 CEL rule(s), see below | PostgresqlConfig holds non-secret PostgreSQL connection details. |
 | `spec.postgresql.database` | string | yes | - | pattern `^[A-Za-z0-9_.-]+$`; min length 1; max length 63 | - |
 | `spec.postgresql.host` | string | yes | - | min length 1; max length 253 | host is a DNS name or IPv4 address. |
 | `spec.postgresql.port` | integer (int32) | yes | - | minimum 1; maximum 65535 | - |
 | `spec.postgresql.sslMode` | string | yes | - | one of `require`, `verify-ca`, `verify-full` | sslMode must encrypt the connection (docs/adr/003). |
+| `spec.postgresql.readReplicas` | array of object | no | - | max items 16; list type atomic | readReplicas lists read-replica endpoints sampled alongside the primary on every observation tick. Any unreachable or unprivileged replica fails closed. |
+| `spec.postgresql.readReplicas[].host` | string | yes | - | min length 1; max length 253 | host is a DNS name or IPv4 address. |
+| `spec.postgresql.readReplicas[].port` | integer (int32) | yes | - | minimum 1; maximum 65535 | - |
+| `spec.postgresql.trustedPoolerCIDRs` | array of string | no | - | max items 32; list type set; each item: min length 3; each item: max length 43 | trustedPoolerCIDRs lists CIDR blocks for connection poolers (such as PgBouncer Pods or RDS Proxy ENIs). Sessions from these CIDRs block revocation with LS-POOLED-SESSION-ACTIVE instead of LS-UNATTRIBUTED-CLIENT. |
 
 ### Spec validation rules (CEL)
 
@@ -43,6 +47,8 @@ The API server enforces these rules when you create or update the object. A reje
 |---|---|---|---|
 | `spec` | <code>(self.type == 'postgresql' &amp;&amp; has(self.postgresql) &amp;&amp; !has(self.awsIam)) &#124;&#124; (self.type == 'aws-iam' &amp;&amp; has(self.awsIam) &amp;&amp; !has(self.postgresql))</code> | exactly one provider block must be set, and it must match type | `FieldValueInvalid` |
 | `spec.postgresql` | `!self.host.contains('@') && !self.host.contains('/') && !self.host.contains(':')` | host must be a DNS name or IPv4 address, not a connection string (no '@', '/' or ':'); IPv6 literals are not supported in v1alpha1 | `FieldValueInvalid` |
+| `spec.postgresql` | <code>!has(self.trustedPoolerCIDRs) &#124;&#124; self.trustedPoolerCIDRs.all(c, isCIDR(c))</code> | trustedPoolerCIDRs entries must be valid IPv4 or IPv6 CIDR blocks | `FieldValueInvalid` |
+| `spec.postgresql.readReplicas[]` | `!self.host.contains('@') && !self.host.contains('/') && !self.host.contains(':')` | host must be a DNS name or IPv4 address, not a connection string (no '@', '/' or ':'); IPv6 literals are not supported in v1alpha1 | `FieldValueInvalid` |
 
 ## Status
 

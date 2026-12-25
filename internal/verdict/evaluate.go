@@ -88,6 +88,7 @@ type Input struct {
 	ActiveOldSessions    int
 	UnattributedSessions int
 	AmbiguousSessions    int
+	PooledSessions       int
 
 	ScanErr              bool
 	ConsumersTruncated   bool
@@ -151,7 +152,7 @@ func Evaluate(in Input) Verdict {
 		note(causeNoClock, true)
 		windowOK = false
 	}
-	if in.ActiveOldSessions < 0 || in.UnattributedSessions < 0 || in.AmbiguousSessions < 0 {
+	if in.ActiveOldSessions < 0 || in.UnattributedSessions < 0 || in.AmbiguousSessions < 0 || in.PooledSessions < 0 {
 		note(causeNegativeCount, true)
 	}
 	slack := in.ScheduleSlackPercent
@@ -196,6 +197,10 @@ func Evaluate(in Input) Verdict {
 	// Sessions.
 	if in.ActiveOldSessions > 0 {
 		evidence[CodeOldCredentialActive] = ev(CodeOldCredentialActive, "<count>", strconv.Itoa(in.ActiveOldSessions))
+		low = true
+	}
+	if in.PooledSessions > 0 {
+		evidence[CodePooledSessionActive] = ev(CodePooledSessionActive, "<count>", strconv.Itoa(in.PooledSessions))
 		low = true
 	}
 	if in.UnattributedSessions > 0 {

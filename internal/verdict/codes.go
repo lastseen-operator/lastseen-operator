@@ -11,6 +11,7 @@ type Code string
 // The blocking reason codes, declared in precedence order.
 const (
 	CodeOldCredentialActive        Code = "LS-OLD-CREDENTIAL-ACTIVE" //nolint:gosec // reason code identifier, not a credential
+	CodePooledSessionActive        Code = "LS-POOLED-SESSION-ACTIVE"
 	CodeUnattributedClient         Code = "LS-UNATTRIBUTED-CLIENT"
 	CodeAmbiguousAttribution       Code = "LS-AMBIGUOUS-ATTRIBUTION"
 	CodeOldKeyReferenced           Code = "LS-OLD-KEY-REFERENCED"
@@ -42,71 +43,78 @@ var reasonCodes = []CodeInfo{
 		NextStep:         "Wait for these sessions to end, or restart the workloads that hold them, then run the check again.",
 	},
 	{
-		Code:             CodeUnattributedClient,
+		Code:             CodePooledSessionActive,
 		Precedence:       2,
+		Summary:          "Active or idle sessions routed through a configured connection pooler still use the old credential.",
+		EvidenceTemplate: "<count> session(s) routed through a trusted connection pooler still hold the old credential.",
+		NextStep:         "Migrate the client workloads to the new credential, then reload or drain the pooler (for example PAUSE/RESUME or RELOAD in PgBouncer, or cycle RDS Proxy connections) and check again.",
+	},
+	{
+		Code:             CodeUnattributedClient,
+		Precedence:       3,
 		Summary:          "Some connections using the old credential could not be tied to a known workload.",
 		EvidenceTemplate: "<count> session(s) using the old credential could not be matched to any known workload.",
 		NextStep:         "Find what is making these connections (for example a job or tool outside the cluster) and move it to the new credential.",
 	},
 	{
 		Code:             CodeAmbiguousAttribution,
-		Precedence:       3,
+		Precedence:       4,
 		Summary:          "Some connections using the old credential could belong to more than one workload.",
 		EvidenceTemplate: "<count> session(s) matched more than one possible workload.",
 		NextStep:         "Work out which workload owns each connection, for example by giving each workload its own database user.",
 	},
 	{
 		Code:             CodeOldKeyReferenced,
-		Precedence:       4,
+		Precedence:       5,
 		Summary:          "At least one workload still references the old Secret key.",
 		EvidenceTemplate: "<count> workload(s) still reference the old key: <consumers>.",
 		NextStep:         "Change each listed workload to reference only the new key, redeploy it, then check again.",
 	},
 	{
 		Code:             CodeDualKeyReference,
-		Precedence:       5,
+		Precedence:       6,
 		Summary:          "At least one workload references both the old and the new Secret key.",
 		EvidenceTemplate: "<count> workload(s) reference both keys: <consumers>.",
 		NextStep:         "Remove the old key reference from each listed workload, redeploy it, then check again.",
 	},
 	{
 		Code:             CodeConsumerUnrolled,
-		Precedence:       6,
+		Precedence:       7,
 		Summary:          "At least one workload that reads this credential has not picked up the new one.",
 		EvidenceTemplate: "<count> workload(s) have not rolled to the new credential: <consumers>.",
 		NextStep:         "Restart or redeploy the listed workloads so they load the new credential, record the rollout, then check again.",
 	},
 	{
 		Code:             CodeConsumerInferredUnverified,
-		Precedence:       7,
+		Precedence:       8,
 		Summary:          "At least one workload is linked to this credential by inference, not by direct observation.",
 		EvidenceTemplate: "<count> workload(s) are linked by inference only: <consumers>.",
 		NextStep:         "Confirm each listed link by hand or add direct observation, then check again.",
 	},
 	{
 		Code:             CodeKeyUsageUnobservable,
-		Precedence:       8,
+		Precedence:       9,
 		Summary:          "Which Secret key some workloads use cannot be told, so old key use cannot be ruled out.",
 		EvidenceTemplate: "<count> workload(s) do not show which key they use: <consumers>.",
 		NextStep:         "Reference the new key by name (env secretKeyRef or volume items) instead of the whole Secret, then check again.",
 	},
 	{
 		Code:             CodeExternallyManaged,
-		Precedence:       9,
+		Precedence:       10,
 		Summary:          "Another system manages this credential, so not every consumer can be seen from this cluster.",
 		EvidenceTemplate: "This credential is marked as managed outside this operator.",
 		NextStep:         "Ask the owner of the managing system to confirm that nothing still uses the old credential.",
 	},
 	{
 		Code:             CodeEvidenceUnavailable,
-		Precedence:       10,
+		Precedence:       11,
 		Summary:          "Evidence needed to judge this credential is missing, failed, or incomplete.",
 		EvidenceTemplate: "Missing or incomplete evidence: <detail>",
 		NextStep:         "Fix the problem named in the evidence (for example restore database access or the sampler permission), then check again.",
 	},
 	{
 		Code:             CodeWindowNotElapsed,
-		Precedence:       11,
+		Precedence:       12,
 		Summary:          "The observation window that starts at the rollout has not finished.",
 		EvidenceTemplate: "Observation window: <detail>",
 		NextStep:         "Wait until the window ends, then check again. Do not shorten the window.",

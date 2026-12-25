@@ -557,3 +557,54 @@ func TestSampleSessionsUnknownRoleFailsClosed(t *testing.T) {
 		t.Fatalf("must not query sessions when role does not exist, got %d call(s)", db.sessionCalls)
 	}
 }
+
+func newTestReplicaAdapter(t *testing.T, primary *fakeDB, replicas []querier, rawCIDRs []string) *Adapter {
+	t.Helper()
+	reg := redact.NewRegistry()
+	if err := reg.Register(canary); err != nil {
+		t.Fatalf("register canary: %v", err)
+	}
+	cidrs, err := parsePoolerCIDRs(rawCIDRs)
+	if err != nil {
+		t.Fatalf("parsePoolerCIDRs: %v", err)
+	}
+	return newAdapterWithReplicas(primary, replicas, cidrs, reg)
+}
+
+func TestSampleSessionsReadReplicaFailureFailsClosed(t *testing.T) {
+	primary := healthyDB()
+	replica := &fakeDB{hasRole: false, roleExists: true}
+	a := newTestReplicaAdapter(t, primary, []querier{replica}, nil)
+	got, err := a.SampleSessions(context.Background(), testIdentity, time.Hour, testNow, nil)
+	if err == nil && got.PreflightOK {
+		t.Fatalf("expected degraded read replica to fail closed, got stats=%+v err=%v", got, err)
+	}
+}
+
+func TestSampleSessionsReadReplicaSessionsAreCounted(t *testing.T) {
+	primary := healthyDB()
+	replica := healthyDB()
+	replica.rows = []fakeRow{{user: sp(testIdentity), state: sp("idle"), started: tp(testNow.Add(-2 * time.Hour)), addr: podIP}}
+	idx := discovery.PodIPIndex{podIP: {}}
+	a := newTestReplicaAdapter(t, primary, []querier{replica}, nil)
+	got, err := a.SampleSessions(context.Background(), testIdentity, time.Hour, testNow, idx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ActiveOldSessions != 1 || !got.CoverageComplete {
+		t.Fatalf("expected read-replica session to count, got %+v", got)
+	}
+}
+
+func TestSampleSessionsTrustedPoolerCIDRClassifiedAsPooled(t *testing.T) {
+	db := healthyDB()
+	db.rows = []fakeRow{{user: sp(testIdentity), state: sp("active"), started: tp(testNow), addr: "10.240.12.8"}}
+	a := newTestReplicaAdapter(t, db, nil, []string{"10.240.0.0/16"})
+	got, err := a.SampleSessions(context.Background(), testIdentity, time.Hour, testNow, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ActiveOldSessions != 1 || got.PooledSessions != 1 || got.UnattributedSessions != 0 {
+		t.Fatalf("expected PooledSessions=1 and UnattributedSessions=0, got %+v", got)
+	}
+}
