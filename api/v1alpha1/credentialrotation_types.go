@@ -109,6 +109,7 @@ type RevocationPolicy struct {
 
 // CredentialRotationSpec describes one rotation of one credential. One object is one rotation.
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.distributedAt) || has(self.distributedAt)",message="spec.distributedAt cannot be removed once set",reason="FieldValueForbidden"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.distributedAt) || ((!has(oldSelf.revocationPolicy) && !has(self.revocationPolicy)) || (has(oldSelf.revocationPolicy) && has(self.revocationPolicy) && self.revocationPolicy == oldSelf.revocationPolicy))",message="spec.revocationPolicy cannot be changed once spec.distributedAt is set",reason="FieldValueForbidden"
 type CredentialRotationSpec struct {
 	// targetSecretRef names the Secret (same namespace) that holds the credential keys.
 	// +required

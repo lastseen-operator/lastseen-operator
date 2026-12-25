@@ -51,6 +51,7 @@ The API server enforces these rules when you create or update the object. A reje
 | Applies to | Rule | Message | Reason |
 |---|---|---|---|
 | `spec` | <code>!has(oldSelf.distributedAt) &#124;&#124; has(self.distributedAt)</code> | spec.distributedAt cannot be removed once set | `FieldValueForbidden` |
+| `spec` | <code>!has(oldSelf.distributedAt) &#124;&#124; ((!has(oldSelf.revocationPolicy) &amp;&amp; !has(self.revocationPolicy)) &#124;&#124; (has(oldSelf.revocationPolicy) &amp;&amp; has(self.revocationPolicy) &amp;&amp; self.revocationPolicy == oldSelf.revocationPolicy))</code> | spec.revocationPolicy cannot be changed once spec.distributedAt is set | `FieldValueForbidden` |
 | `spec.providerRef` | `self == oldSelf` | providerRef is immutable after creation | `FieldValueForbidden` |
 | `spec.target.identity` | `self == oldSelf` | target.identity is immutable after creation | `FieldValueForbidden` |
 | `spec.targetSecretRef` | `self == oldSelf` | targetSecretRef is immutable after creation | `FieldValueForbidden` |
