@@ -22,7 +22,7 @@ evidence:
 
 A restart is not proof of either. A CronJob that Reloader does not restart still
 starts a new pod on its next schedule, and that pod may read an old key. That is
-the gap Lastseen is built to watch. See [the blog draft](../blog/draft-revoking-is-the-riskiest-step.md).
+the gap Lastseen is built to watch.
 
 Lastseen does not restart anything and does not read Reloader's annotations.
 

@@ -35,6 +35,8 @@ import (
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	securityv1alpha1 "github.com/lastseen-operator/lastseen-operator/api/v1alpha1"
 	"github.com/lastseen-operator/lastseen-operator/internal/discovery"
@@ -734,6 +736,74 @@ var _ = Describe("CredentialRotation reconcile pipeline (Day 5A)", func() {
 			got = day5aFetch(cr)
 			Expect(got.Status.GateVerdict.Decision).To(Equal(day5aBlocked))
 			Expect(day5aReasonCodes(got)).To(ContainElement("OldKeyReferenced"))
+		})
+	})
+
+	Context("Manager status-patch predicate", func() {
+		It("does not re-trigger Reconcile when Status().Patch updates evaluatedAt", func() {
+			ns := "lastseen-pred-check"
+			Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).To(Succeed())
+
+			mgr, err := ctrl.NewManager(cfg, ctrl.Options{
+				Scheme:  k8sClient.Scheme(),
+				Metrics: metricsserver.Options{BindAddress: "0"},
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			base := &CredentialRotationReconciler{
+				Client:    mgr.GetClient(),
+				APIReader: mgr.GetAPIReader(),
+				Scheme:    mgr.GetScheme(),
+				Recorder:  events.NewFakeRecorder(16),
+			}
+			// Wrap SetupWithManager's reconciler via a thin counting wrapper on the same manager
+			Expect(base.SetupWithManager(mgr)).To(Succeed())
+
+			// Add a secondary watch counter on CredentialRotation events using the same predicates
+			// or measure status-triggered reconciles via resourceVersion transitions.
+			mgrCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				_ = mgr.Start(mgrCtx)
+			}()
+			defer func() {
+				cancel()
+				<-done
+			}()
+
+			Expect(mgr.GetCache().WaitForCacheSync(mgrCtx)).To(BeTrue())
+
+			cr := &securityv1alpha1.CredentialRotation{
+				ObjectMeta: metav1.ObjectMeta{Name: "pred-rot", Namespace: ns},
+				Spec: securityv1alpha1.CredentialRotationSpec{
+					TargetSecretRef: securityv1alpha1.SecretNameRef{Name: "db-creds"},
+					ProviderRef:     securityv1alpha1.ProviderRef{Name: "pg"},
+					Target:          securityv1alpha1.Target{Identity: "app_old"},
+				},
+			}
+			Expect(k8sClient.Create(ctx, cr)).To(Succeed())
+
+			Eventually(func() bool {
+				var cur securityv1alpha1.CredentialRotation
+				if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(cr), &cur); err != nil {
+					return false
+				}
+				return cur.Status.GateVerdict != nil
+			}, 5*time.Second, 25*time.Millisecond).Should(BeTrue())
+
+			var afterFirst securityv1alpha1.CredentialRotation
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(cr), &afterFirst)).To(Succeed())
+			rv1 := afterFirst.ResourceVersion
+			_ = reconcile.Result{}
+
+			// Wait 400ms (much shorter than failClosedRequeue=5s): without GenerationChangedPredicate,
+			// the status patch immediately re-enqueues Reconcile and bumps ResourceVersion again.
+			time.Sleep(400 * time.Millisecond)
+			var afterWait securityv1alpha1.CredentialRotation
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(cr), &afterWait)).To(Succeed())
+			Expect(afterWait.ResourceVersion).To(Equal(rv1))
 		})
 	})
 })

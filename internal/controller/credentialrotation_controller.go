@@ -33,8 +33,10 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	securityv1alpha1 "github.com/lastseen-operator/lastseen-operator/api/v1alpha1"
 	"github.com/lastseen-operator/lastseen-operator/internal/discovery"
@@ -252,7 +254,7 @@ func (r *CredentialRotationReconciler) Reconcile(ctx context.Context, req ctrl.R
 // SetupWithManager sets up the controller with the Manager.
 func (r *CredentialRotationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&securityv1alpha1.CredentialRotation{}).
+		For(&securityv1alpha1.CredentialRotation{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Named("credentialrotation").
 		Complete(r)
 }

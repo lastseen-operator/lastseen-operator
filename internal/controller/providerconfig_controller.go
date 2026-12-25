@@ -35,6 +35,7 @@ import (
 
 	securityv1alpha1 "github.com/lastseen-operator/lastseen-operator/api/v1alpha1"
 	"github.com/lastseen-operator/lastseen-operator/internal/discovery"
+	"github.com/lastseen-operator/lastseen-operator/internal/provider"
 	"github.com/lastseen-operator/lastseen-operator/internal/provider/postgres"
 	"github.com/lastseen-operator/lastseen-operator/internal/redact"
 )
@@ -296,7 +297,7 @@ func (r *ProviderConfigReconciler) validate(
 	defer adapter.Close()
 
 	stats, err := adapter.SampleSessions(ctx, pcPreflightIdentity, pcPreflightWindow, r.now(), nil)
-	if err != nil || !stats.PreflightOK {
+	if (err != nil && !errors.Is(err, provider.ErrNotFound)) || !stats.PreflightOK {
 		return pcReasonPreflight, pcMsgPreflight, failClosedRequeue
 	}
 	return pcReasonValidated, pcMsgValidated, pcRevalidateEvery
